@@ -63,6 +63,7 @@ export interface ChatMessage {
 export type GomokuStone = 0 | 1 | 2; // 0 empty, 1 black, 2 white
 
 export interface GomokuState {
+  id?: string;
   type: 'gomoku';
   board: GomokuStone[][]; // 15x15
   blackId: string;
@@ -106,6 +107,7 @@ export interface ChessMoveRecord {
 }
 
 export interface ChessState {
+  id?: string;
   type: 'chess';
   board: (ChessPiece | null)[][]; // 8x8, row 0 is rank 8 (Black back rank)
   whiteId: string;
@@ -146,6 +148,7 @@ export interface WordChainEntry {
 }
 
 export interface WordChainState {
+  id?: string;
   type: 'wordchain';
   round: number;
   maxRounds: number;
@@ -187,6 +190,7 @@ export interface LiarExplanation {
 }
 
 export interface LiarState {
+  id?: string;
   type: 'liar';
   currentRound: number;
   totalRounds: number;
@@ -222,6 +226,7 @@ export interface MafiaPlayerState {
 }
 
 export interface MafiaState {
+  id?: string;
   type: 'mafia';
   dayNumber: number;
   phase: MafiaPhase;
@@ -287,6 +292,7 @@ export interface GarticPlayerTask {
 }
 
 export interface CatchMindState {
+  id?: string;
   type: 'catchmind';
   phase: GarticPhase;
   step: number; // 0 .. totalSteps - 1
@@ -304,6 +310,7 @@ export interface CatchMindState {
 export type BombPromptKind = 'prefix' | 'chosung' | 'math';
 
 export interface BombState {
+  id?: string;
   type: 'bomb';
   round: number;
   holderId: string;
@@ -356,6 +363,7 @@ export interface PicoEnemyState {
 }
 
 export interface PicoState {
+  id?: string;
   type: 'pico';
   stage: number;
   totalStages: number;
@@ -432,6 +440,7 @@ export interface FarmPlayerState {
 }
 
 export interface FarmState {
+  id?: string;
   type: 'farm';
   gold: number;
   totalHarvested: number;
@@ -501,6 +510,7 @@ export interface RoomClientState {
   messages: ChatMessage[];
   deletedMessageIds?: string[];
   activeGame: ActiveGameState | null;
+  closedGameIds?: string[];
   createdAt: number;
   serverNow?: number;
 }
@@ -3439,6 +3449,7 @@ interface InternalRoom {
   farmExtras?: InternalFarmExtras;
   kickedIds?: string[];
   deletedMessageIds?: string[];
+  closedGameIds?: string[];
   createdAt: number;
 }
 
@@ -3602,6 +3613,78 @@ function mergeRoomMessages(
   room.messages = Array.from(byId.values())
     .sort((a, b) => a.timestamp - b.timestamp || a.id.localeCompare(b.id))
     .slice(-MAX_CHAT_MESSAGES);
+}
+
+function createGameSessionId(type: GameType): string {
+  return `${type}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+}
+
+function getGameSessionId(g: ActiveGameState | null | undefined): string | null {
+  if (!g) return null;
+  if (g.id) return g.id;
+  const startedAt = 'startedAt' in g && typeof g.startedAt === 'number' ? g.startedAt : 0;
+  return `${g.type}:${startedAt}`;
+}
+
+function recordClosedGameId(room: InternalRoom, gameId: string | null | undefined) {
+  if (!gameId) return;
+  room.closedGameIds = room.closedGameIds ?? [];
+  if (!room.closedGameIds.includes(gameId)) {
+    room.closedGameIds.push(gameId);
+    if (room.closedGameIds.length > 50) {
+      room.closedGameIds = room.closedGameIds.slice(-50);
+    }
+  }
+}
+
+function mergeClosedGameIds(room: InternalRoom, incomingClosedIds?: string[]) {
+  if (!Array.isArray(incomingClosedIds) || incomingClosedIds.length === 0) return;
+  const closedSet = new Set<string>(room.closedGameIds ?? []);
+  for (const gid of incomingClosedIds) {
+    if (typeof gid === 'string' && gid) closedSet.add(gid);
+  }
+  room.closedGameIds = Array.from(closedSet).slice(-50);
+  const currentId = getGameSessionId(room.activeGame);
+  if (currentId && closedSet.has(currentId)) {
+    room.activeGame = null;
+  }
+}
+
+function adoptActiveGameIfMissing(
+  room: InternalRoom,
+  incomingGame?: ActiveGameState | null,
+  now = Date.now()
+) {
+  if (room.activeGame || !incomingGame || !incomingGame.type) return;
+  const gid = getGameSessionId(incomingGame);
+  if (gid && room.closedGameIds?.includes(gid)) return;
+
+  const adopted: ActiveGameState = {
+    ...incomingGame,
+    id: incomingGame.id ?? gid ?? createGameSessionId(incomingGame.type),
+  };
+
+  if (adopted.type === 'bomb' && adopted.phase === 'ACTIVE' && !adopted.fuseEndsAt) {
+    adopted.fuseEndsAt = now + 15_000;
+    if (!room.bombExtras) {
+      const prompt = generateBombPrompt();
+      room.bombExtras = {
+        expectedTarget: prompt.expectedTarget,
+        sampleAnswers: prompt.sampleAnswers,
+        botWillFail: false,
+      };
+    }
+  }
+
+  if (adopted.type === 'wordchain' && !room.wordChainExtras) {
+    const used = new Set<string>([
+      adopted.currentWord,
+      ...(Array.isArray(adopted.history) ? adopted.history.map((h) => h.word) : []),
+    ]);
+    room.wordChainExtras = { usedWords: Array.from(used), botWillFail: false };
+  }
+
+  room.activeGame = adopted;
 }
 
 // No pre-seeded starter bot rooms; public room list strictly contains rooms created by real human players.
@@ -3770,6 +3853,7 @@ function initGomoku(
   const blackPlayer = room.players.find((p) => p.id === blackId);
 
   const state: GomokuState = {
+    id: createGameSessionId('gomoku'),
     type: 'gomoku',
     board: createEmptyGomokuBoard(),
     blackId,
@@ -3841,6 +3925,7 @@ function initChess(
   const initialKey = getChessPositionKey(initialBoard, 'w', initialCastling, null);
 
   const state: ChessState = {
+    id: createGameSessionId('chess'),
     type: 'chess',
     board: initialBoard,
     whiteId,
@@ -3889,6 +3974,7 @@ function initWordChain(
   for (const p of room.players) scores[p.id] = 0;
 
   const state: WordChainState = {
+    id: createGameSessionId('wordchain'),
     type: 'wordchain',
     round: 1,
     maxRounds,
@@ -3934,6 +4020,7 @@ function initLiar(room: InternalRoom, options?: { totalRounds?: number }) {
   for (const p of participants) scores[p.id] = 0;
 
   const state: LiarState = {
+    id: createGameSessionId('liar'),
     type: 'liar',
     currentRound: 1,
     totalRounds,
@@ -3985,6 +4072,7 @@ function initMafia(room: InternalRoom) {
   const now = Date.now();
   // Start from Day 1 Morning (60s) right after the 3.5s Role Roulette reveal
   const state: MafiaState = {
+    id: createGameSessionId('mafia'),
     type: 'mafia',
     dayNumber: 1,
     phase: 'DAY',
@@ -4149,6 +4237,7 @@ function initCatchMind(room: InternalRoom) {
   }));
 
   const state: CatchMindState = {
+    id: createGameSessionId('catchmind'),
     type: 'catchmind',
     phase: 'PROMPT',
     step: 0,
@@ -4177,6 +4266,7 @@ function initBomb(room: InternalRoom) {
   const holderPlayer = room.players.find((p) => p.id === firstHolder);
 
   const state: BombState = {
+    id: createGameSessionId('bomb'),
     type: 'bomb',
     round: 1,
     holderId: firstHolder,
@@ -4449,6 +4539,7 @@ function startPicoStage(room: InternalRoom, g: PicoState, stageNum: number, now:
 function initPico(room: InternalRoom, initialStage = 1) {
   const now = Date.now();
   const state: PicoState = {
+    id: createGameSessionId('pico'),
     type: 'pico',
     stage: initialStage,
     totalStages: 10,
@@ -4836,6 +4927,7 @@ function initFarm(room: InternalRoom) {
   });
 
   const state: FarmState = {
+    id: createGameSessionId('farm'),
     type: 'farm',
     gold: 0,
     totalHarvested: 0,
@@ -6415,6 +6507,7 @@ function sanitizeRoomForPlayer(room: InternalRoom, requesterId: string): RoomCli
     messages: room.messages,
     deletedMessageIds: room.deletedMessageIds,
     activeGame: sanitizedGame,
+    closedGameIds: room.closedGameIds,
     createdAt: room.createdAt,
     serverNow: Date.now(),
   };
@@ -6680,7 +6773,8 @@ function syncRoomSnapshot(
   profile?: UserProfile,
   now = Date.now(),
   extraMessages?: ChatMessage[],
-  extraDeletedIds?: string[]
+  extraDeletedIds?: string[],
+  extraClosedGameIds?: string[]
 ): { ok: true; room: RoomClientState } | { ok: false; error: string; status: number; kicked?: boolean } {
   const incomingMsgs = [
     ...(Array.isArray(snapshot.messages) ? snapshot.messages : []),
@@ -6689,6 +6783,10 @@ function syncRoomSnapshot(
   const incomingDelIds = [
     ...(Array.isArray(snapshot.deletedMessageIds) ? snapshot.deletedMessageIds : []),
     ...(Array.isArray(extraDeletedIds) ? extraDeletedIds : []),
+  ];
+  const incomingClosedGameIds = [
+    ...(Array.isArray(snapshot.closedGameIds) ? snapshot.closedGameIds : []),
+    ...(Array.isArray(extraClosedGameIds) ? extraClosedGameIds : []),
   ];
 
   const existing = store.get(snapshot.id);
@@ -6712,6 +6810,8 @@ function syncRoomSnapshot(
         score: 0,
       });
     }
+    mergeClosedGameIds(existing, incomingClosedGameIds);
+    adoptActiveGameIfMissing(existing, snapshot.activeGame, now);
     mergeRoomMessages(existing, incomingMsgs, incomingDelIds);
     tickRoomGame(existing, now);
     persistSnapshot(true);
@@ -6761,19 +6861,13 @@ function syncRoomSnapshot(
     players: rebuiltPlayers,
     messages: [],
     deletedMessageIds: [],
-    activeGame: snapshot.activeGame ?? null,
+    activeGame: null,
+    closedGameIds: [],
     createdAt: typeof snapshot.createdAt === 'number' ? snapshot.createdAt : now,
   };
+  mergeClosedGameIds(rebuilt, incomingClosedGameIds);
+  adoptActiveGameIfMissing(rebuilt, snapshot.activeGame, now);
   mergeRoomMessages(rebuilt, incomingMsgs, incomingDelIds);
-
-  if (rebuilt.activeGame?.type === 'wordchain') {
-    const wc = rebuilt.activeGame;
-    const used = new Set<string>([
-      wc.currentWord,
-      ...(Array.isArray(wc.history) ? wc.history.map((h) => h.word) : []),
-    ]);
-    rebuilt.wordChainExtras = { usedWords: Array.from(used), botWillFail: false };
-  }
 
   store.set(rebuilt.id, rebuilt);
   persistSnapshot(true);
@@ -6823,7 +6917,8 @@ export async function performRoomAction(
       body.profile,
       now,
       body.recentMessages,
-      body.deletedMessageIds
+      body.deletedMessageIds,
+      body.closedGameIds
     );
   }
 
@@ -6850,7 +6945,8 @@ export async function performRoomAction(
         body.profile,
         now,
         body.recentMessages,
-        body.deletedMessageIds
+        body.deletedMessageIds,
+        body.closedGameIds
       );
     }
     if (!hbRoom) {
@@ -6876,6 +6972,17 @@ export async function performRoomAction(
       hbRoom.players.push(hbPlayer);
     } else if (hbPlayer) {
       hbPlayer.lastSeen = now;
+    }
+
+    const hbIncomingClosed = [
+      ...(Array.isArray(body.roomSnapshot?.closedGameIds) ? body.roomSnapshot.closedGameIds : []),
+      ...(Array.isArray(body.closedGameIds) ? body.closedGameIds : []),
+    ];
+    if (hbIncomingClosed.length > 0) {
+      mergeClosedGameIds(hbRoom, hbIncomingClosed);
+    }
+    if (!hbRoom.activeGame && body.roomSnapshot?.activeGame) {
+      adoptActiveGameIfMissing(hbRoom, body.roomSnapshot.activeGame, now);
     }
 
     const hbIncomingMsgs = [
@@ -6905,9 +7012,23 @@ export async function performRoomAction(
   const playerId = String(body.playerId ?? body.userId ?? '');
   let room = store.get(roomId);
   if (!room && body.roomSnapshot?.id === roomId) {
-    syncRoomSnapshot(store, body.roomSnapshot as RoomClientState, playerId, body.profile, now);
+    syncRoomSnapshot(
+      store,
+      body.roomSnapshot as RoomClientState,
+      playerId,
+      body.profile,
+      now,
+      body.recentMessages,
+      body.deletedMessageIds,
+      body.closedGameIds
+    );
     room = store.get(roomId);
   } else if (room && body.roomSnapshot?.id === roomId) {
+    mergeClosedGameIds(
+      room,
+      Array.isArray(body.roomSnapshot.closedGameIds) ? body.roomSnapshot.closedGameIds : body.closedGameIds
+    );
+    adoptActiveGameIfMissing(room, body.roomSnapshot.activeGame, now);
     mergeRoomMessages(
       room,
       Array.isArray(body.roomSnapshot.messages) ? body.roomSnapshot.messages : undefined,
@@ -7200,8 +7321,13 @@ export async function performRoomAction(
     return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
   }
 
-  if (action === 'endGame') {
+  if (action === 'endGame' || action === 'end_game') {
     if (room.hostId !== playerId) return { ok: false, error: '방장만 게임을 종료할 수 있습니다.', status: 403 };
+    recordClosedGameId(room, getGameSessionId(room.activeGame));
+    if (typeof body.gameId === 'string' && body.gameId) {
+      recordClosedGameId(room, body.gameId);
+    }
+    recordClosedGameId(room, getGameSessionId(body.roomSnapshot?.activeGame));
     room.activeGame = null;
     room.chessSnapshots = undefined;
     room.bombExtras = undefined;
@@ -7224,6 +7350,7 @@ export async function performRoomAction(
   if (action === 'rematch') {
     if (!room.activeGame) return { ok: false, error: '진행 중인 게임이 없습니다.', status: 400 };
     const g = room.activeGame;
+    recordClosedGameId(room, getGameSessionId(g));
     const rematchColor =
       room.hostId === playerId ? (body.options?.colorChoice ?? body.colorChoice) : 'random';
     if (g.type === 'gomoku') {

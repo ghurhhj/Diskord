@@ -57,6 +57,7 @@ export interface ChatMessage {
 export type GomokuStone = 0 | 1 | 2; // 0 empty, 1 black, 2 white
 
 export interface GomokuState {
+  id?: string;
   type: 'gomoku';
   board: GomokuStone[][]; // 15x15
   blackId: string;
@@ -100,6 +101,7 @@ export interface ChessMoveRecord {
 }
 
 export interface ChessState {
+  id?: string;
   type: 'chess';
   board: (ChessPiece | null)[][]; // 8x8, row 0 is rank 8 (Black back rank)
   whiteId: string;
@@ -140,6 +142,7 @@ export interface WordChainEntry {
 }
 
 export interface WordChainState {
+  id?: string;
   type: 'wordchain';
   round: number;
   maxRounds: number;
@@ -181,6 +184,7 @@ export interface LiarExplanation {
 }
 
 export interface LiarState {
+  id?: string;
   type: 'liar';
   currentRound: number;
   totalRounds: number;
@@ -216,6 +220,7 @@ export interface MafiaPlayerState {
 }
 
 export interface MafiaState {
+  id?: string;
   type: 'mafia';
   dayNumber: number;
   phase: MafiaPhase;
@@ -281,6 +286,7 @@ export interface GarticPlayerTask {
 }
 
 export interface CatchMindState {
+  id?: string;
   type: 'catchmind';
   phase: GarticPhase;
   step: number; // 0 .. totalSteps - 1
@@ -298,6 +304,7 @@ export interface CatchMindState {
 export type BombPromptKind = 'prefix' | 'chosung' | 'math';
 
 export interface BombState {
+  id?: string;
   type: 'bomb';
   round: number;
   holderId: string;
@@ -350,6 +357,7 @@ export interface PicoEnemyState {
 }
 
 export interface PicoState {
+  id?: string;
   type: 'pico';
   stage: number;
   totalStages: number;
@@ -426,6 +434,7 @@ export interface FarmPlayerState {
 }
 
 export interface FarmState {
+  id?: string;
   type: 'farm';
   gold: number;
   totalHarvested: number;
@@ -495,6 +504,7 @@ export interface RoomClientState {
   messages: ChatMessage[];
   deletedMessageIds?: string[];
   activeGame: ActiveGameState | null;
+  closedGameIds?: string[];
   createdAt: number;
   serverNow?: number;
 }

@@ -12,7 +12,14 @@ import {
   pollRoom,
   sendLeaveBeacon,
 } from './services/api';
-import type { ChatMessage, GameType, RoomClientState, RoomPublicSummary, UserProfile } from './types/game';
+import type {
+  ActiveGameState,
+  ChatMessage,
+  GameType,
+  RoomClientState,
+  RoomPublicSummary,
+  UserProfile,
+} from './types/game';
 import { soundFX } from './utils/sound';
 import {
   doesMessageMentionUser,
@@ -84,6 +91,13 @@ function clearRoomSnapshotFromSession(): void {
   }
 }
 
+function getActiveGameId(g: ActiveGameState | null | undefined): string | null {
+  if (!g) return null;
+  if (g.id) return g.id;
+  const startedAt = 'startedAt' in g && typeof g.startedAt === 'number' ? g.startedAt : 0;
+  return `${g.type}:${startedAt}`;
+}
+
 export default function App() {
   const [profile, setProfile] = useState<UserProfile | null>(() => loadSavedProfile());
   const [editingProfile, setEditingProfile] = useState(false);
@@ -138,6 +152,10 @@ export default function App() {
   const seenMsgIdsRef = useRef<Set<string>>(new Set());
   const messageStoreRef = useRef<Map<string, Map<string, ChatMessage>>>(new Map());
   const deletedIdsRef = useRef<Set<string>>(new Set());
+  const activeGameRef = useRef<ActiveGameState | null>(currentRoom?.activeGame ?? null);
+  const closedGameIdsRef = useRef<Set<string>>(new Set(currentRoom?.closedGameIds ?? []));
+  const gameSyncInFlightRef = useRef(false);
+  const lastGameReplicationAtRef = useRef<number>(0);
   const roomsBaselineDoneRef = useRef(false);
   const joinedRoomIdRef = useRef<string | null>(currentRoom?.id ?? null);
   const slideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -160,55 +178,96 @@ export default function App() {
   inGameTabRef.current = inGameRightTab;
   mobileRightRef.current = mobileRightOpen;
 
-  const mergeRoomMessagesMonotonically = useCallback((nextRoom: RoomClientState): RoomClientState => {
-    if (Array.isArray(nextRoom.deletedMessageIds)) {
-      for (const delId of nextRoom.deletedMessageIds) {
-        if (delId) deletedIdsRef.current.add(delId);
+  const mergeRoomMessagesMonotonically = useCallback(
+    (
+      nextRoom: RoomClientState,
+      prevRoomId?: string | null
+    ): { mergedRoom: RoomClientState; needsGameReplication: boolean } => {
+      if (prevRoomId && prevRoomId !== nextRoom.id) {
+        activeGameRef.current = null;
       }
-    }
-    let roomMap = messageStoreRef.current.get(nextRoom.id);
-    if (!roomMap) {
-      roomMap = new Map<string, ChatMessage>();
-      messageStoreRef.current.set(nextRoom.id, roomMap);
-    }
-    for (const delId of deletedIdsRef.current) {
-      roomMap.delete(delId);
-    }
-    for (const m of nextRoom.messages ?? []) {
-      if (!m?.id || deletedIdsRef.current.has(m.id)) continue;
-      roomMap.set(m.id, m);
-    }
-    const merged = Array.from(roomMap.values())
-      .sort((a, b) => a.timestamp - b.timestamp || a.id.localeCompare(b.id))
-      .slice(-150);
-    if (roomMap.size > 150) {
-      const keepIds = new Set(merged.map((m) => m.id));
-      for (const id of roomMap.keys()) {
-        if (!keepIds.has(id)) roomMap.delete(id);
+
+      if (Array.isArray(nextRoom.deletedMessageIds)) {
+        for (const delId of nextRoom.deletedMessageIds) {
+          if (delId) deletedIdsRef.current.add(delId);
+        }
       }
-    }
-    return {
-      ...nextRoom,
-      messages: merged,
-      deletedMessageIds: Array.from(deletedIdsRef.current).slice(-150),
-    };
-  }, []);
+      let roomMap = messageStoreRef.current.get(nextRoom.id);
+      if (!roomMap) {
+        roomMap = new Map<string, ChatMessage>();
+        messageStoreRef.current.set(nextRoom.id, roomMap);
+      }
+      for (const delId of deletedIdsRef.current) {
+        roomMap.delete(delId);
+      }
+      for (const m of nextRoom.messages ?? []) {
+        if (!m?.id || deletedIdsRef.current.has(m.id)) continue;
+        roomMap.set(m.id, m);
+      }
+      const merged = Array.from(roomMap.values())
+        .sort((a, b) => a.timestamp - b.timestamp || a.id.localeCompare(b.id))
+        .slice(-150);
+      if (roomMap.size > 150) {
+        const keepIds = new Set(merged.map((m) => m.id));
+        for (const id of roomMap.keys()) {
+          if (!keepIds.has(id)) roomMap.delete(id);
+        }
+      }
+
+      if (Array.isArray(nextRoom.closedGameIds)) {
+        for (const gid of nextRoom.closedGameIds) {
+          if (gid) closedGameIdsRef.current.add(gid);
+        }
+      }
+
+      const localGameId = getActiveGameId(activeGameRef.current);
+      if (localGameId && closedGameIdsRef.current.has(localGameId)) {
+        activeGameRef.current = null;
+      }
+
+      const incomingGame = nextRoom.activeGame ?? null;
+      const incomingGameId = getActiveGameId(incomingGame);
+      if (incomingGame && incomingGameId && !closedGameIdsRef.current.has(incomingGameId)) {
+        activeGameRef.current = incomingGame;
+      }
+
+      const resolvedGame = activeGameRef.current;
+      const needsGameReplication = !incomingGame && Boolean(resolvedGame);
+
+      return {
+        mergedRoom: {
+          ...nextRoom,
+          messages: merged,
+          deletedMessageIds: Array.from(deletedIdsRef.current).slice(-150),
+          activeGame: resolvedGame,
+          closedGameIds: Array.from(closedGameIdsRef.current).slice(-50),
+        },
+        needsGameReplication,
+      };
+    },
+    []
+  );
 
   const applyRoomState = useCallback(
-    (rawNextRoom: RoomClientState | null) => {
+    (rawNextRoom: RoomClientState | null, options?: { skipReplication?: boolean }) => {
       const prevRoom = roomRef.current;
 
       if (!rawNextRoom) {
+        activeGameRef.current = null;
         roomRef.current = null;
         activeRoomFingerprintRef.current = '';
         setCurrentRoom(null);
         return;
       }
 
-      const nextRoom = mergeRoomMessagesMonotonically(rawNextRoom);
+      const { mergedRoom: nextRoom, needsGameReplication } = mergeRoomMessagesMonotonically(
+        rawNextRoom,
+        prevRoom?.id
+      );
       roomRef.current = nextRoom;
 
       const gType = nextRoom.activeGame?.type ?? '';
+      const gId = getActiveGameId(nextRoom.activeGame) ?? '';
       const isIsolatedCanvasGame = gType === 'pico' || gType === 'farm';
 
       const playersFp = nextRoom.players
@@ -227,13 +286,38 @@ export default function App() {
         nextRoom.activeGame && 'phase' in nextRoom.activeGame
           ? String((nextRoom.activeGame as { phase?: string }).phase ?? '')
           : '';
-      const structuralFp = `${nextRoom.id}|${nextRoom.hostId}|${nextRoom.name}|${playersFp}|${nextRoom.messages.length}:${msgsFp}|${gType}:${gamePhaseFp}`;
+      const structuralFp = `${nextRoom.id}|${nextRoom.hostId}|${nextRoom.name}|${playersFp}|${nextRoom.messages.length}:${msgsFp}|${gType}:${gId}:${gamePhaseFp}`;
 
       const nowMs = Date.now();
       const structureChanged = structuralFp !== activeRoomFingerprintRef.current;
       if (structureChanged || nowMs - lastSessionSaveAtRef.current >= 900) {
         lastSessionSaveAtRef.current = nowMs;
         saveRoomSnapshotToSession(nextRoom);
+      }
+
+      // If a cold/stale serverless instance returned activeGame === null while a game is running,
+      // push the locked activeGame snapshot back via sync_room so all instances stay in sync.
+      if (needsGameReplication && !options?.skipReplication) {
+        const me = profileRef.current;
+        if (
+          me?.id &&
+          !gameSyncInFlightRef.current &&
+          nowMs - lastGameReplicationAtRef.current >= 500
+        ) {
+          gameSyncInFlightRef.current = true;
+          lastGameReplicationAtRef.current = nowMs;
+          apiSyncRoom(nextRoom, me)
+            .then((synced) => {
+              if (synced && roomRef.current?.id === synced.id) {
+                processActiveRoomMessagesRef.current(synced, false);
+                applyRoomState(synced, { skipReplication: true });
+              }
+            })
+            .catch(() => {})
+            .finally(() => {
+              gameSyncInFlightRef.current = false;
+            });
+        }
       }
 
       if (
@@ -257,14 +341,14 @@ export default function App() {
     const me = profileRef.current;
     const saved = roomRef.current;
     if (!me?.id || !saved?.id) return;
-    const seeded = mergeRoomMessagesMonotonically(saved);
+    const { mergedRoom: seeded } = mergeRoomMessagesMonotonically(saved);
     roomRef.current = seeded;
     processActiveRoomMessagesRef.current(seeded, true);
     apiSyncRoom(seeded, me)
       .then((synced) => {
         if (synced && roomRef.current?.id === synced.id) {
           processActiveRoomMessagesRef.current(synced, false);
-          applyRoomState(synced);
+          applyRoomState(synced, { skipReplication: true });
         }
       })
       .catch((err: any) => {
@@ -833,11 +917,12 @@ export default function App() {
         await apiLeaveRoom(currentRoom.id, profile.id).catch(() => {});
       }
       const room = await apiCreateRoom(profile, opts);
+      activeGameRef.current = null;
       joinedRoomIdRef.current = room.id;
       processActiveRoomMessages(room, true);
       clearUnreadForRoom(room.id);
       setInGameUnreadChat(0);
-      applyRoomState(room);
+      applyRoomState(room, { skipReplication: true });
       setMobileLeftOpen(false);
       refreshPublicRooms();
     } catch (err: any) {
@@ -854,13 +939,17 @@ export default function App() {
     try {
       if (currentRoom && currentRoom.id !== opts.roomId) {
         await apiLeaveRoom(currentRoom.id, profile.id).catch(() => {});
+        activeGameRef.current = null;
       }
       const room = await apiJoinRoom(profile, opts);
+      if (joinedRoomIdRef.current !== room.id) {
+        activeGameRef.current = null;
+      }
       joinedRoomIdRef.current = room.id;
       processActiveRoomMessages(room, true);
       clearUnreadForRoom(room.id);
       setInGameUnreadChat(0);
-      applyRoomState(room);
+      applyRoomState(room, { skipReplication: true });
       setMobileLeftOpen(false);
       refreshPublicRooms();
     } catch (err: any) {
@@ -910,9 +999,16 @@ export default function App() {
       const snapshot = roomRef.current;
       const me = profileRef.current;
       if (!snapshot || !me) return;
+      const currentActiveId = getActiveGameId(activeGameRef.current ?? snapshot.activeGame);
       try {
         const updated = await apiRoomAction(action, snapshot.id, me.id, {
           ...extra,
+          ...(action === 'endGame' || action === 'end_game'
+            ? {
+                gameId: currentActiveId ?? undefined,
+                closedGameIds: Array.from(closedGameIdsRef.current),
+              }
+            : {}),
           profile: me,
           roomSnapshot: snapshot,
         });
@@ -920,8 +1016,19 @@ export default function App() {
           deletedIdsRef.current.add(extra.messageId);
           messageStoreRef.current.get(snapshot.id)?.delete(extra.messageId);
         }
+        if (action === 'endGame' || action === 'end_game') {
+          if (currentActiveId) closedGameIdsRef.current.add(currentActiveId);
+          activeGameRef.current = null;
+        } else if (action === 'rematch') {
+          const nextGameId = getActiveGameId(updated.activeGame);
+          if (currentActiveId && currentActiveId !== nextGameId) {
+            closedGameIdsRef.current.add(currentActiveId);
+          }
+        }
         processActiveRoomMessages(updated, false);
-        applyRoomState(updated);
+        applyRoomState(updated, {
+          skipReplication: action === 'endGame' || action === 'end_game',
+        });
       } catch (err: any) {
         if (err?.kicked) {
           clearRoomSnapshotFromSession();

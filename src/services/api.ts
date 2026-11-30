@@ -77,6 +77,7 @@ export async function apiSyncRoom(
     profile,
     recentMessages: room.messages.slice(-30),
     deletedMessageIds: room.deletedMessageIds ?? [],
+    closedGameIds: room.closedGameIds ?? [],
     roomSnapshot: room,
   });
   return data.room;
@@ -123,6 +124,7 @@ export async function apiHeartbeat(
     profile: profile ?? undefined,
     recentMessages: room?.messages?.slice(-30),
     deletedMessageIds: room?.deletedMessageIds ?? undefined,
+    closedGameIds: room?.closedGameIds ?? undefined,
     roomSnapshot: room ?? undefined,
   });
   return data.room ?? null;
