@@ -43,3 +43,23 @@
 .animate-bomb-pulse {
   animation: bombPulse 0.45s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
+
+/* Low-spec laptop optimization mode (disables heavy pulse/glow/blur effects) */
+.low-spec-mode .animate-pulse,
+.low-spec-mode .animate-ping,
+.low-spec-mode .animate-bounce,
+.low-spec-mode .animate-bomb-pulse {
+  animation: none !important;
+}
+
+.low-spec-mode * {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+
+.low-spec-mode .low-spec-no-glow,
+.low-spec-mode [class*="blur-"] {
+  box-shadow: none !important;
+  filter: none !important;
+}

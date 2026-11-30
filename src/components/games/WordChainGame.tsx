@@ -401,8 +401,8 @@ export const WordChainGame: React.FC<WordChainGameProps> = ({
 
       {/* Game End Overlay */}
       {game.phase === 'GAME_END' && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl bg-[#1a1c23] border border-white/12 p-6 shadow-2xl text-center space-y-4">
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#2b2d31] border border-white/12 p-6 shadow-2xl text-center space-y-4">
             <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center mx-auto text-amber-300">
               <Trophy className="w-6 h-6" />
             </div>

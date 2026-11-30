@@ -234,6 +234,10 @@ function getGameLabel(type: GameType | null): string {
       return '📞 갈틱폰 릴레이';
     case 'bomb':
       return '💣 폭탄 돌리기';
+    case 'pico':
+      return '🐱 피코 파크';
+    case 'farm':
+      return '🌾 다함께 농장';
     default:
       return '대기실';
   }
@@ -2400,12 +2404,17 @@ export async function performRoomAction(
       mafia: 4,
       catchmind: 2,
       bomb: 2,
+      pico: 2,
+      farm: 1,
     };
     if (!minPlayers[gameType]) return { ok: false, error: '지원하지 않는 게임입니다.', status: 400 };
     if (room.players.length < minPlayers[gameType]) {
       return {
         ok: false,
-        error: `${getGameLabel(gameType)} 시작을 위해 최소 ${minPlayers[gameType]}명이 필요합니다. (좌측의 '테스트 봇 추가 / 제거'를 눌러보세요!)`,
+        error:
+          gameType === 'pico'
+            ? '👥 피코 파크는 2명 이상부터 시작할 수 있습니다!'
+            : `${getGameLabel(gameType)} 시작을 위해 최소 ${minPlayers[gameType]}명이 필요합니다. (좌측의 '테스트 봇 추가 / 제거'를 눌러보세요!)`,
         status: 400,
       };
     }

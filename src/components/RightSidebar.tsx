@@ -88,17 +88,27 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       if (g.aliveIds.includes(pid)) return { label: '생존', tone: 'text-emerald-300' };
       return { label: '탈락', tone: 'text-zinc-500' };
     }
+    if (g.type === 'pico') {
+      const pp = g.players[pid];
+      if (!pp) return { label: '대기 중', tone: 'text-zinc-500' };
+      if (pp.enteredDoor) return { label: `🚪 도착 · ${g.stage}탄`, tone: 'text-emerald-300' };
+      if (!pp.alive) return { label: '💫 리스폰 중', tone: 'text-amber-300' };
+      return { label: `🐱 ${g.stage}스테이지`, tone: 'text-amber-300' };
+    }
+    if (g.type === 'farm') {
+      return { label: `🌾 ${g.gold}G · Lv.${g.milestoneLevel}`, tone: 'text-emerald-300' };
+    }
     return null;
   };
 
   const activeTab = isInGame ? controlledTab : 'members';
 
   return (
-    <aside className="flex flex-col h-full w-full bg-[#16171c] border-l border-white/7">
+    <aside className="flex flex-col h-full w-full bg-[#2b2d31] border-l border-white/7">
       {/* Header / In-Game Drawer Switcher */}
       <div className="px-3 h-14 flex items-center justify-between border-b border-white/7 shrink-0">
         {isInGame ? (
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#101115] border border-white/8 w-full">
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#1e1f22] border border-white/8 w-full">
             <button
               type="button"
               onClick={() => onTabChange('chat')}
@@ -147,9 +157,11 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
           <ChatFeed
             messages={room.messages}
             myId={myId}
+            myNickname={me?.nickname}
+            players={room.players}
             isHost={isHost}
             compact
-            placeholder="게임 중 대화하기..."
+            placeholder="게임 중 대화하기... (@ 멘션)"
             onSendMessage={onSendMessage}
             onDeleteMessage={onDeleteMessage}
             onReact={onReact}

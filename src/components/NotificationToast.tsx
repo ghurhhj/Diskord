@@ -19,20 +19,20 @@ interface NotificationToastProps {
   onDismiss: () => void;
 }
 
-export const NotificationToast: React.FC<NotificationToastProps> = ({
+export const NotificationToast: React.FC<NotificationToastProps> = React.memo(({
   notification,
   onClickNotification,
   onDismiss,
 }) => {
   return (
-    <div className="fixed bottom-4 left-4 z-50 pointer-events-none">
+    <div className="fixed bottom-4 right-4 z-50 pointer-events-none">
       <AnimatePresence mode="wait">
         {notification && (
           <motion.div
             key={notification.id}
-            initial={{ opacity: 0, x: -28 }}
+            initial={{ opacity: 0, x: 28 }}
             animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -28 }}
+            exit={{ opacity: 0, x: 28 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
             className="pointer-events-auto w-80 max-w-[calc(100vw-2rem)]"
           >
@@ -46,7 +46,7 @@ export const NotificationToast: React.FC<NotificationToastProps> = ({
                   onClickNotification(notification);
                 }
               }}
-              className="group relative flex items-start gap-3 p-3.5 rounded-xl bg-[#1e2029] border border-white/12 shadow-[0_14px_34px_rgba(0,0,0,0.55)] hover:bg-[#242733] hover:border-amber-400/40 transition-colors cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              className="group relative overflow-hidden flex items-start gap-3 p-3.5 pb-4 rounded-xl bg-[#2b2d31] border border-white/12 shadow-xl hover:bg-[#313338] hover:border-amber-400/40 transition-colors cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
             >
               <div
                 className="w-10 h-10 rounded-xl flex items-center justify-center text-lg shrink-0 shadow-inner"
@@ -82,10 +82,19 @@ export const NotificationToast: React.FC<NotificationToastProps> = ({
               >
                 <X className="w-3.5 h-3.5" />
               </button>
+
+              {/* 4.5s Auto-dismiss progress bar */}
+              <motion.div
+                key={`bar-${notification.id}`}
+                initial={{ scaleX: 1 }}
+                animate={{ scaleX: 0 }}
+                transition={{ duration: 4.5, ease: 'linear' }}
+                className="absolute bottom-0 left-0 right-0 h-0.5 origin-left bg-amber-400/80"
+              />
             </div>
           </motion.div>
         )}
       </AnimatePresence>
     </div>
   );
-};
+});

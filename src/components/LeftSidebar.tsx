@@ -35,6 +35,7 @@ interface LeftSidebarProps {
   onLeaveRoom: () => Promise<void>;
   onToggleTestBots: () => Promise<void>;
   unreadCounts: Record<string, number>;
+  mentionCounts?: Record<string, number>;
   onClearUnread: (roomId: string) => void;
 }
 
@@ -51,6 +52,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onLeaveRoom,
   onToggleTestBots,
   unreadCounts,
+  mentionCounts = {},
   onClearUnread,
 }) => {
   const [inviteInput, setInviteInput] = useState('');
@@ -128,7 +130,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   };
 
   return (
-    <aside className="flex flex-col h-full w-full bg-[#16171c] border-r border-white/7 select-none">
+    <aside className="flex flex-col h-full w-full bg-[#1e1f22] border-r border-white/7 select-none">
       {/* Brand Header */}
       <div className="px-4 h-14 flex items-center justify-between border-b border-white/7 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -262,6 +264,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
           publicRooms.map((room) => {
             const isCurrent = currentRoom?.id === room.id;
             const unread = unreadCounts[room.id] ?? 0;
+            const mentions = mentionCounts[room.id] ?? 0;
             const unreadLabel = unread > 9 ? '9+' : String(unread);
             const roomIcon =
               room.activeGameType === 'gomoku'
@@ -278,12 +281,16 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                 ? '📞'
                 : room.activeGameType === 'bomb'
                 ? '💣'
+                : room.activeGameType === 'pico'
+                ? '🐱'
+                : room.activeGameType === 'farm'
+                ? '🌾'
                 : '#';
 
             return (
               <div key={room.id} className="relative flex items-center">
                 {/* Discord-style left white vertical pill indicator */}
-                {(isCurrent || unread > 0) && (
+                {(isCurrent || unread > 0 || mentions > 0) && (
                   <span
                     aria-hidden="true"
                     className={`absolute -left-3 w-1 rounded-r-full bg-white transition-all ${
@@ -306,21 +313,30 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                   className={`w-full text-left p-2.5 rounded-xl border transition-colors cursor-pointer flex items-center gap-2.5 ${
                     isCurrent
                       ? 'bg-amber-500/12 border-amber-500/35'
-                      : unread > 0
-                      ? 'bg-[#21242d] border-white/14 hover:bg-[#262a35]'
-                      : 'bg-[#1c1e25] border-white/6 hover:bg-[#23262f] hover:border-white/12'
+                      : mentions > 0 || unread > 0
+                      ? 'bg-[#2b2d31] border-white/14 hover:bg-[#313338]'
+                      : 'bg-[#25272b] border-white/6 hover:bg-[#2b2d31] hover:border-white/12'
                   }`}
                 >
-                  {/* Room Icon + Red Unread Badge */}
+                  {/* Room Icon + Red Mention (@) / Unread Badge */}
                   <div className="relative w-9 h-9 rounded-xl bg-[#13141a] border border-white/8 flex items-center justify-center text-sm font-bold text-zinc-300 shrink-0">
                     <span>{room.hasPassword ? <Lock className="w-3.5 h-3.5 text-amber-400" /> : roomIcon}</span>
-                    {unread > 0 && (
+                    {mentions > 0 ? (
                       <span
-                        aria-label={`읽지 않은 메시지 ${unread}개`}
-                        className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white font-mono-tabular text-[10px] font-bold flex items-center justify-center ring-2 ring-[#16171c] shadow"
+                        aria-label={`나를 멘션한 메시지 ${mentions}개`}
+                        className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#da373c] text-white font-mono-tabular text-[10px] font-extrabold flex items-center justify-center ring-2 ring-[#1e1f22] shadow"
                       >
-                        {unreadLabel}
+                        @
                       </span>
+                    ) : (
+                      unread > 0 && (
+                        <span
+                          aria-label={`읽지 않은 메시지 ${unread}개`}
+                          className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white font-mono-tabular text-[10px] font-bold flex items-center justify-center ring-2 ring-[#1e1f22] shadow"
+                        >
+                          {unreadLabel}
+                        </span>
+                      )
                     )}
                   </div>
 
@@ -390,8 +406,8 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
 
       {/* Create Room Modal */}
       {showCreate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl bg-[#1a1c23] border border-white/10 p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#2b2d31] border border-white/10 p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-base font-bold text-zinc-100">새 라운지 방 만들기</h3>
               <button
@@ -502,8 +518,8 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
 
       {/* Password Prompt Modal */}
       {passwordPromptTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-[#1a1c23] border border-white/10 p-5 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-[#2b2d31] border border-white/10 p-5 shadow-2xl">
             <h3 className="text-sm font-bold text-zinc-100 mb-1">비밀번호 입력</h3>
             <p className="text-xs text-zinc-400 mb-4">{passwordPromptTarget.label}</p>
             <form

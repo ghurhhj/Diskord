@@ -3,14 +3,23 @@ import { Crown, Menu, MessageSquare, Plus, Users, X } from 'lucide-react';
 import {
   apiCreateRoom,
   apiGameAction,
+  apiHeartbeat,
   apiJoinRoom,
   apiLeaveRoom,
   apiRoomAction,
+  apiSyncRoom,
   fetchPublicRooms,
   pollRoom,
+  sendLeaveBeacon,
 } from './services/api';
 import type { GameType, RoomClientState, RoomPublicSummary, UserProfile } from './types/game';
 import { soundFX } from './utils/sound';
+import {
+  doesMessageMentionUser,
+  LOW_SPEC_STORAGE_KEY,
+  NOTIF_MODE_STORAGE_KEY,
+  type NotifMode,
+} from './utils/mentions';
 import { OnboardingModal } from './components/OnboardingModal';
 import { LeftSidebar } from './components/LeftSidebar';
 import { RightSidebar } from './components/RightSidebar';
@@ -26,9 +35,17 @@ import { LiarGame } from './components/games/LiarGame';
 import { MafiaGame } from './components/games/MafiaGame';
 import { CatchMindGame } from './components/games/CatchMindGame';
 import { BombGame } from './components/games/BombGame';
+import { PicoGame } from './components/games/PicoGame';
+import { FarmGame } from './components/games/FarmGame';
 
 const PROFILE_STORAGE_KEY = 'crown_lounge_profile_v1';
+const ROOM_SESSION_KEY = 'diskord_current_room_v1';
 const BASE_TITLE = 'Diskord — 실시간 소셜 게임 라운지';
+const DISKORD_NOTIF_ICON =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#18191f"/><path d="M16 44h32v4H16zm2-6l-4-16 11 8 7-12 7 12 11-8-4 16z" fill="#f59e0b"/></svg>'
+  );
 
 function loadSavedProfile(): UserProfile | null {
   try {
@@ -42,14 +59,63 @@ function loadSavedProfile(): UserProfile | null {
   return null;
 }
 
+function loadSavedRoomSnapshot(): RoomClientState | null {
+  try {
+    const raw = sessionStorage.getItem(ROOM_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as RoomClientState;
+    if (parsed && parsed.id && Array.isArray(parsed.players)) {
+      return parsed;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return null;
+}
+
+function saveRoomSnapshotToSession(room: RoomClientState): void {
+  try {
+    sessionStorage.setItem(ROOM_SESSION_KEY, JSON.stringify(room));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function clearRoomSnapshotFromSession(): void {
+  try {
+    sessionStorage.removeItem(ROOM_SESSION_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export default function App() {
   const [profile, setProfile] = useState<UserProfile | null>(() => loadSavedProfile());
   const [editingProfile, setEditingProfile] = useState(false);
   const [publicRooms, setPublicRooms] = useState<RoomPublicSummary[]>([]);
-  const [currentRoom, setCurrentRoom] = useState<RoomClientState | null>(null);
+  const [currentRoom, setCurrentRoom] = useState<RoomClientState | null>(() =>
+    loadSavedProfile() ? loadSavedRoomSnapshot() : null
+  );
   const [toast, setToast] = useState<string | null>(null);
   const [muted, setMuted] = useState(() => soundFX.muted);
-  const [notifMuted, setNotifMuted] = useState(() => soundFX.notifMuted);
+  const [notifMode, setNotifMode] = useState<NotifMode>(() => {
+    try {
+      const saved = localStorage.getItem(NOTIF_MODE_STORAGE_KEY);
+      if (saved === 'all' || saved === 'mentions' || saved === 'mute') return saved;
+    } catch {
+      // Ignore storage errors
+    }
+    return soundFX.notifMode;
+  });
+  const [notifMenuOpen, setNotifMenuOpen] = useState(false);
+  const [lowSpecMode, setLowSpecMode] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(LOW_SPEC_STORAGE_KEY);
+      return saved === null ? true : saved !== '0';
+    } catch {
+      return true;
+    }
+  });
 
   const [mobileLeftOpen, setMobileLeftOpen] = useState(false);
   const [mobileRightOpen, setMobileRightOpen] = useState(false);
@@ -57,6 +123,7 @@ export default function App() {
 
   // Notification states
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
+  const [mentionCounts, setMentionCounts] = useState<Record<string, number>>({});
   const [inGameUnreadChat, setInGameUnreadChat] = useState(0);
   const [tabUnreadCount, setTabUnreadCount] = useState(0);
   const [slideToast, setSlideToast] = useState<MessageNotificationItem | null>(null);
@@ -64,20 +131,157 @@ export default function App() {
     typeof document !== 'undefined' ? !document.hidden && document.hasFocus() : true
   );
 
-  const roomRef = useRef<RoomClientState | null>(null);
+  const roomRef = useRef<RoomClientState | null>(currentRoom);
+  const publicRoomsRef = useRef<RoomPublicSummary[]>([]);
+  const publicRoomsFingerprintRef = useRef<string>('');
+  const activeRoomFingerprintRef = useRef<string>('');
+  const lastSessionSaveAtRef = useRef<number>(0);
   const profileRef = useRef<UserProfile | null>(null);
+  const notifModeRef = useRef<NotifMode>(notifMode);
   const inGameTabRef = useRef<'chat' | 'members'>('chat');
   const mobileRightRef = useRef(false);
   const seenMsgIdsRef = useRef<Set<string>>(new Set());
   const roomsBaselineDoneRef = useRef(false);
-  const joinedRoomIdRef = useRef<string | null>(null);
+  const joinedRoomIdRef = useRef<string | null>(currentRoom?.id ?? null);
   const slideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const heartbeatInFlightRef = useRef(false);
+  const isSyncingPublicRef = useRef(false);
+  const isPollingRoomRef = useRef(false);
+  const lastActivityAtRef = useRef<number>(Date.now());
+  const leaveBeaconSentRef = useRef(false);
+  const notifMenuRef = useRef<HTMLDivElement>(null);
+  const onClickNotificationRef = useRef<(notif: MessageNotificationItem) => void>(() => {});
+  const processActiveRoomMessagesRef = useRef<
+    (nextRoom: RoomClientState, isInitialJoin: boolean) => void
+  >(() => {});
+  const refreshPublicRoomsRef = useRef<() => Promise<void>>(async () => {});
+  const showToastRef = useRef<(msg: string) => void>(() => {});
 
-  roomRef.current = currentRoom;
   profileRef.current = profile;
+  notifModeRef.current = notifMode;
   inGameTabRef.current = inGameRightTab;
   mobileRightRef.current = mobileRightOpen;
+
+  const applyRoomState = useCallback((nextRoom: RoomClientState | null) => {
+    const prevRoom = roomRef.current;
+    roomRef.current = nextRoom;
+
+    if (!nextRoom) {
+      activeRoomFingerprintRef.current = '';
+      setCurrentRoom(null);
+      return;
+    }
+
+    const gType = nextRoom.activeGame?.type ?? '';
+    const isIsolatedCanvasGame = gType === 'pico' || gType === 'farm';
+
+    const playersFp = nextRoom.players
+      .map((p) => `${p.id}:${p.nickname}:${p.isReady ? 1 : 0}:${p.isBot ? 1 : 0}`)
+      .join(',');
+    const msgsFp = nextRoom.messages
+      .slice(-15)
+      .map(
+        (m) =>
+          `${m.id}:${Object.values(m.reactions).reduce((acc, arr) => acc + arr.length, 0)}:${
+            m.poll ? m.poll.options.map((o) => o.voterIds.length).join('.') : ''
+          }`
+      )
+      .join(',');
+    const gamePhaseFp =
+      nextRoom.activeGame && 'phase' in nextRoom.activeGame
+        ? String((nextRoom.activeGame as { phase?: string }).phase ?? '')
+        : '';
+    const structuralFp = `${nextRoom.id}|${nextRoom.hostId}|${nextRoom.name}|${playersFp}|${nextRoom.messages.length}:${msgsFp}|${gType}:${gamePhaseFp}`;
+
+    const nowMs = Date.now();
+    const structureChanged = structuralFp !== activeRoomFingerprintRef.current;
+    if (structureChanged || nowMs - lastSessionSaveAtRef.current >= 900) {
+      lastSessionSaveAtRef.current = nowMs;
+      saveRoomSnapshotToSession(nextRoom);
+    }
+
+    if (
+      isIsolatedCanvasGame &&
+      prevRoom?.id === nextRoom.id &&
+      prevRoom?.activeGame?.type === gType &&
+      !structureChanged
+    ) {
+      // Skip React re-render during active 60fps 2D canvas gameplay; rAF + 4Hz HUD read roomRef.current
+      return;
+    }
+
+    activeRoomFingerprintRef.current = structuralFp;
+    setCurrentRoom(nextRoom);
+  }, []);
+
+  // Re-hydrate & sync saved sessionStorage room on initial mount (after page refresh or cold start)
+  useEffect(() => {
+    const me = profileRef.current;
+    const saved = roomRef.current;
+    if (!me?.id || !saved?.id) return;
+    processActiveRoomMessagesRef.current(saved, true);
+    apiSyncRoom(saved, me)
+      .then((synced) => {
+        if (synced && roomRef.current?.id === synced.id) {
+          processActiveRoomMessagesRef.current(synced, false);
+          applyRoomState(synced);
+        }
+      })
+      .catch((err: any) => {
+        if (err?.kicked) {
+          clearRoomSnapshotFromSession();
+          applyRoomState(null);
+          joinedRoomIdRef.current = null;
+          showToastRef.current(err.message || '방장에 의해 퇴장되었습니다.');
+        }
+      });
+  }, [applyRoomState]);
+
+  useEffect(() => {
+    soundFX.setNotifMode(notifMode);
+  }, [notifMode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LOW_SPEC_STORAGE_KEY, lowSpecMode ? '1' : '0');
+    } catch {
+      // Ignore storage errors
+    }
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('low-spec-mode', lowSpecMode);
+    }
+  }, [lowSpecMode]);
+
+  useEffect(() => {
+    if (!notifMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (notifMenuRef.current && !notifMenuRef.current.contains(e.target as Node)) {
+        setNotifMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setNotifMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [notifMenuOpen]);
+
+  useEffect(() => {
+    const markActive = () => {
+      lastActivityAtRef.current = Date.now();
+    };
+    window.addEventListener('pointerdown', markActive, { passive: true });
+    window.addEventListener('keydown', markActive, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', markActive);
+      window.removeEventListener('keydown', markActive);
+    };
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -86,6 +290,7 @@ export default function App() {
       setToast((prev) => (prev === msg ? null : prev));
     }, 3400);
   }, []);
+  showToastRef.current = showToast;
 
   const isChatCurrentlyVisible = useCallback((room: RoomClientState | null): boolean => {
     if (!room) return false;
@@ -97,24 +302,112 @@ export default function App() {
     return mobileRightRef.current && inGameTabRef.current === 'chat';
   }, []);
 
-  const triggerIncomingNotification = useCallback((item: MessageNotificationItem) => {
-    soundFX.playNotificationChime();
-    setSlideToast(item);
-    if (slideTimerRef.current) clearTimeout(slideTimerRef.current);
-    slideTimerRef.current = setTimeout(() => {
-      setSlideToast((prev) => (prev?.id === item.id ? null : prev));
-    }, 4000);
+  const triggerIncomingNotification = useCallback(
+    (item: MessageNotificationItem, isMentioned = false) => {
+      const mode = notifModeRef.current;
+      if (mode === 'mute') return;
+      if (mode === 'mentions' && !isMentioned) return;
 
-    const unfocused =
-      typeof document !== 'undefined' && (document.hidden || !document.hasFocus());
-    if (unfocused) {
-      setTabUnreadCount((n) => n + 1);
-    }
+      soundFX.playNotificationChime();
+      setSlideToast(item);
+      if (slideTimerRef.current) clearTimeout(slideTimerRef.current);
+      slideTimerRef.current = setTimeout(() => {
+        setSlideToast((prev) => (prev?.id === item.id ? null : prev));
+      }, 4500);
+
+      const isHidden = typeof document !== 'undefined' && document.hidden;
+      const unfocused =
+        typeof document !== 'undefined' && (document.hidden || !document.hasFocus());
+      if (unfocused) {
+        setTabUnreadCount((n) => n + 1);
+      }
+
+      if (
+        isHidden &&
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        Notification.permission === 'granted' &&
+        !soundFX.notifMuted
+      ) {
+        try {
+          const desktopNotif = new Notification(`${item.senderName} · #${item.roomName}`, {
+            body: item.content,
+            icon: DISKORD_NOTIF_ICON,
+            tag: `diskord-${item.roomId}-${item.id}`,
+          });
+          desktopNotif.onclick = () => {
+            try {
+              window.focus();
+              desktopNotif.close();
+            } catch {
+              // Ignore focus/close errors
+            }
+            onClickNotificationRef.current(item);
+          };
+        } catch {
+          // Ignore browsers that block Notification construction
+        }
+      }
+    },
+    []
+  );
+
+  // Politely request browser Notification permission on first user interaction
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission !== 'default') return;
+    let requested = false;
+    const requestOnce = () => {
+      if (requested) return;
+      requested = true;
+      window.removeEventListener('pointerdown', requestOnce);
+      window.removeEventListener('keydown', requestOnce);
+      try {
+        if (Notification.permission === 'default') {
+          Notification.requestPermission().catch(() => {});
+        }
+      } catch {
+        // Ignore permission request errors
+      }
+    };
+    window.addEventListener('pointerdown', requestOnce, { once: true });
+    window.addEventListener('keydown', requestOnce, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', requestOnce);
+      window.removeEventListener('keydown', requestOnce);
+    };
   }, []);
 
-  // Track browser tab/window focus and update document.title
+  // Track browser tab/window focus, update document.title, and immediately re-sync on return
   useEffect(() => {
-    const handleFocus = () => {
+    const syncImmediatelyOnReturn = () => {
+      const me = profileRef.current;
+      const snapshot = roomRef.current;
+      if (!me?.id) return;
+
+      if (snapshot?.id) {
+        apiHeartbeat(me.id, snapshot, me)
+          .then((synced) => {
+            if (synced && roomRef.current?.id === synced.id) {
+              processActiveRoomMessagesRef.current(synced, false);
+              applyRoomState(synced);
+            }
+          })
+          .catch((err: any) => {
+            if (err?.kicked) {
+              clearRoomSnapshotFromSession();
+              applyRoomState(null);
+              joinedRoomIdRef.current = null;
+              showToastRef.current(err.message || '방장에 의해 퇴장되었습니다.');
+            }
+          });
+      } else {
+        apiHeartbeat(me.id, null, me).catch(() => {});
+      }
+      refreshPublicRoomsRef.current().catch(() => {});
+    };
+
+    const handleFocusOrVisibility = () => {
       const focused = !document.hidden && document.hasFocus();
       setIsWindowFocused(focused);
       if (focused) {
@@ -123,20 +416,24 @@ export default function App() {
           setInGameUnreadChat(0);
         }
       }
+      if (!document.hidden) {
+        syncImmediatelyOnReturn();
+      }
     };
+
     const handleBlur = () => {
       setIsWindowFocused(false);
     };
 
-    window.addEventListener('focus', handleFocus);
+    window.addEventListener('focus', handleFocusOrVisibility);
     window.addEventListener('blur', handleBlur);
-    document.addEventListener('visibilitychange', handleFocus);
+    document.addEventListener('visibilitychange', handleFocusOrVisibility);
     return () => {
-      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('focus', handleFocusOrVisibility);
       window.removeEventListener('blur', handleBlur);
-      document.removeEventListener('visibilitychange', handleFocus);
+      document.removeEventListener('visibilitychange', handleFocusOrVisibility);
     };
-  }, [isChatCurrentlyVisible]);
+  }, [applyRoomState, isChatCurrentlyVisible]);
 
   useEffect(() => {
     if (!isWindowFocused && tabUnreadCount > 0) {
@@ -154,12 +451,53 @@ export default function App() {
   }, [inGameRightTab, mobileRightOpen, currentRoom?.activeGame, isWindowFocused, currentRoom, isChatCurrentlyVisible]);
 
   const refreshPublicRooms = useCallback(async () => {
+    if (isSyncingPublicRef.current) return;
+    isSyncingPublicRef.current = true;
     try {
-      const list = await fetchPublicRooms();
-      setPublicRooms(list);
-
       const myId = profileRef.current?.id;
-      const activeRoomId = roomRef.current?.id;
+      const myNick = profileRef.current?.nickname;
+      const list = await fetchPublicRooms(myId);
+      publicRoomsRef.current = list;
+      const roomsFp = list
+        .map(
+          (r) =>
+            `${r.id}:${r.name}:${r.playerCount}:${r.activeGameType ?? ''}:${
+              r.recentMessages?.length ?? 0
+            }:${r.recentMessages?.[r.recentMessages.length - 1]?.id ?? ''}`
+        )
+        .join('|');
+      if (roomsFp !== publicRoomsFingerprintRef.current) {
+        publicRoomsFingerprintRef.current = roomsFp;
+        setPublicRooms(list);
+      }
+
+      const me = profileRef.current;
+      const activeRoom = roomRef.current ?? (me ? loadSavedRoomSnapshot() : null);
+      if (
+        activeRoom &&
+        me &&
+        activeRoom.isPublic &&
+        !list.some((r) => r.id === activeRoom.id)
+      ) {
+        // Cold serverless instance may not have this room yet; silently heal via sync_room
+        apiSyncRoom(activeRoom, me)
+          .then((synced) => {
+            if (synced && (!roomRef.current || roomRef.current.id === synced.id)) {
+              processActiveRoomMessagesRef.current(synced, roomRef.current?.id !== synced.id);
+              applyRoomState(synced);
+            }
+          })
+          .catch((syncErr: any) => {
+            if (syncErr?.kicked) {
+              clearRoomSnapshotFromSession();
+              applyRoomState(null);
+              joinedRoomIdRef.current = null;
+              showToastRef.current(syncErr.message || '방장에 의해 퇴장되었습니다.');
+            }
+          });
+      }
+
+      const activeRoomId = activeRoom?.id;
 
       if (!roomsBaselineDoneRef.current) {
         for (const r of list) {
@@ -177,7 +515,11 @@ export default function App() {
           continue;
         }
         let addedForRoom = 0;
+        let mentionsForRoom = 0;
         let latestNew: RoomPublicSummary['recentMessages'] extends Array<infer U> | undefined
+          ? U | null
+          : null = null;
+        let latestMentioned: RoomPublicSummary['recentMessages'] extends Array<infer U> | undefined
           ? U | null
           : null = null;
 
@@ -187,43 +529,165 @@ export default function App() {
             if (m.senderId !== myId && m.type !== 'system') {
               addedForRoom += 1;
               latestNew = m;
+              if (doesMessageMentionUser(m.content, myNick)) {
+                mentionsForRoom += 1;
+                latestMentioned = m;
+              }
             }
           }
         }
 
-        if (addedForRoom > 0 && latestNew) {
+        if (mentionsForRoom > 0) {
+          setMentionCounts((prev) => ({
+            ...prev,
+            [r.id]: (prev[r.id] ?? 0) + mentionsForRoom,
+          }));
+        }
+
+        if (addedForRoom > 0 && (latestMentioned || latestNew)) {
+          const targetMsg = latestMentioned ?? latestNew!;
           setUnreadCounts((prev) => ({
             ...prev,
             [r.id]: (prev[r.id] ?? 0) + addedForRoom,
           }));
-          triggerIncomingNotification({
-            id: latestNew.id,
-            roomId: r.id,
-            roomName: r.name,
-            hasPassword: r.hasPassword,
-            senderName: latestNew.senderName,
-            avatarColor: latestNew.avatarColor || '#3b82f6',
-            avatarEmoji: latestNew.avatarEmoji || '💬',
-            content: latestNew.content,
-          });
+          triggerIncomingNotification(
+            {
+              id: targetMsg.id,
+              roomId: r.id,
+              roomName: r.name,
+              hasPassword: r.hasPassword,
+              senderName: targetMsg.senderName,
+              avatarColor: targetMsg.avatarColor || '#3b82f6',
+              avatarEmoji: targetMsg.avatarEmoji || '💬',
+              content: targetMsg.content,
+            },
+            mentionsForRoom > 0
+          );
         }
       }
     } catch {
       // Ignore transient poll errors
+    } finally {
+      isSyncingPublicRef.current = false;
     }
-  }, [triggerIncomingNotification]);
+  }, [applyRoomState, triggerIncomingNotification]);
 
-  // Poll public room browser every 1.5s for responsive unread notifications
+  refreshPublicRoomsRef.current = refreshPublicRooms;
+
+  // Adaptive polling for public room browser (1.2s active, 3.5s idle or hidden) with inFlight lock
   useEffect(() => {
-    refreshPublicRooms();
-    const t = setInterval(refreshPublicRooms, 1500);
-    return () => clearInterval(t);
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const getDelayMs = () => {
+      const hidden = typeof document !== 'undefined' && document.hidden;
+      const idle = Date.now() - lastActivityAtRef.current > 15_000;
+      return hidden || idle ? 3500 : 1200;
+    };
+
+    const schedule = () => {
+      if (!active) return;
+      timer = setTimeout(async () => {
+        await refreshPublicRooms();
+        schedule();
+      }, getDelayMs());
+    };
+
+    refreshPublicRooms().finally(schedule);
+    return () => {
+      active = false;
+      if (timer) clearTimeout(timer);
+    };
   }, [refreshPublicRooms]);
+
+  // Background-safe Web Worker Keep-Alive (ticks every 3s even when tab is hidden/minimized)
+  useEffect(() => {
+    if (!profile?.id) return;
+
+    const runKeepAliveHeartbeat = async () => {
+      const me = profileRef.current;
+      const isHidden = typeof document !== 'undefined' && document.hidden;
+      if (!me?.id || heartbeatInFlightRef.current) return;
+      if (!isHidden && isPollingRoomRef.current) return;
+      heartbeatInFlightRef.current = true;
+      const snapshot = roomRef.current;
+      try {
+        const synced = await apiHeartbeat(me.id, snapshot, me);
+        if (synced && roomRef.current?.id === synced.id) {
+          processActiveRoomMessagesRef.current(synced, false);
+          applyRoomState(synced);
+        }
+        if (isHidden) {
+          refreshPublicRoomsRef.current().catch(() => {});
+        }
+      } catch (err: any) {
+        if (err?.kicked) {
+          clearRoomSnapshotFromSession();
+          applyRoomState(null);
+          joinedRoomIdRef.current = null;
+          showToastRef.current(err.message || '방장에 의해 퇴장되었습니다.');
+          refreshPublicRoomsRef.current().catch(() => {});
+        }
+      } finally {
+        heartbeatInFlightRef.current = false;
+      }
+    };
+
+    let worker: Worker | null = null;
+    let workerUrl: string | null = null;
+    let fallbackInterval: ReturnType<typeof setInterval> | null = null;
+
+    try {
+      const workerCode =
+        'const t = setInterval(() => postMessage("tick"), 3000); self.addEventListener("close", () => clearInterval(t));';
+      const blob = new Blob([workerCode], { type: 'application/javascript' });
+      workerUrl = URL.createObjectURL(blob);
+      worker = new Worker(workerUrl);
+      worker.onmessage = () => {
+        runKeepAliveHeartbeat();
+      };
+    } catch {
+      fallbackInterval = setInterval(runKeepAliveHeartbeat, 3000);
+    }
+
+    return () => {
+      if (worker) worker.terminate();
+      if (workerUrl) URL.revokeObjectURL(workerUrl);
+      if (fallbackInterval) clearInterval(fallbackInterval);
+    };
+  }, [applyRoomState, profile?.id]);
+
+  // Send explicit leave beacon only when the tab/window is actually closing (never on tab switch)
+  useEffect(() => {
+    const handleUnloadLeave = (e: Event) => {
+      if ('persisted' in e && (e as PageTransitionEvent).persisted) return;
+      if (leaveBeaconSentRef.current) return;
+      const room = roomRef.current;
+      const me = profileRef.current;
+      if (room?.id && me?.id) {
+        leaveBeaconSentRef.current = true;
+        sendLeaveBeacon(room.id, me.id);
+      }
+    };
+    const handlePageShow = () => {
+      leaveBeaconSentRef.current = false;
+    };
+
+    window.addEventListener('pagehide', handleUnloadLeave);
+    window.addEventListener('beforeunload', handleUnloadLeave);
+    window.addEventListener('pageshow', handlePageShow);
+    return () => {
+      window.removeEventListener('pagehide', handleUnloadLeave);
+      window.removeEventListener('beforeunload', handleUnloadLeave);
+      window.removeEventListener('pageshow', handlePageShow);
+    };
+  }, []);
 
   // Process newly arrived messages in the active room
   const processActiveRoomMessages = useCallback(
     (nextRoom: RoomClientState, isInitialJoin: boolean) => {
       const myId = profileRef.current?.id;
+      const myNick = profileRef.current?.nickname;
       if (isInitialJoin) {
         for (const m of nextRoom.messages) {
           seenMsgIdsRef.current.add(m.id);
@@ -239,20 +703,24 @@ export default function App() {
         if (!seenMsgIdsRef.current.has(m.id)) {
           seenMsgIdsRef.current.add(m.id);
           if (m.senderId !== myId && m.type !== 'system') {
+            const mentioned = doesMessageMentionUser(m.content, myNick);
             if (!chatVisible || !focused) {
               if (!chatVisible) {
                 setInGameUnreadChat((prev) => prev + 1);
               }
-              triggerIncomingNotification({
-                id: m.id,
-                roomId: nextRoom.id,
-                roomName: nextRoom.name,
-                hasPassword: nextRoom.hasPassword,
-                senderName: m.senderName,
-                avatarColor: m.avatarColor || '#3b82f6',
-                avatarEmoji: m.avatarEmoji || '💬',
-                content: m.content,
-              });
+              triggerIncomingNotification(
+                {
+                  id: m.id,
+                  roomId: nextRoom.id,
+                  roomName: nextRoom.name,
+                  hasPassword: nextRoom.hasPassword,
+                  senderName: m.senderName,
+                  avatarColor: m.avatarColor || '#3b82f6',
+                  avatarEmoji: m.avatarEmoji || '💬',
+                  content: m.content,
+                },
+                mentioned
+              );
             }
           }
         }
@@ -260,45 +728,97 @@ export default function App() {
     },
     [isChatCurrentlyVisible, triggerIncomingNotification]
   );
+  processActiveRoomMessagesRef.current = processActiveRoomMessages;
 
-  // Poll active room every 900ms
+  // Adaptive active-room poll (1.2s active, 3.5s idle or hidden) with strict inFlight lock
   useEffect(() => {
     if (!currentRoom?.id || !profile?.id) {
       joinedRoomIdRef.current = null;
       return;
     }
     let active = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const getDelayMs = () => {
+      const hidden = typeof document !== 'undefined' && document.hidden;
+      const gType = roomRef.current?.activeGame?.type;
+      if (!hidden && (gType === 'pico' || gType === 'farm')) {
+        return 170;
+      }
+      const idle = Date.now() - lastActivityAtRef.current > 15_000;
+      return hidden || idle ? 3500 : 1200;
+    };
 
     const tick = async () => {
-      const rId = roomRef.current?.id;
-      const pId = profileRef.current?.id;
-      if (!rId || !pId) return;
+      if (!active) return;
+      if (isPollingRoomRef.current) {
+        timer = setTimeout(tick, getDelayMs());
+        return;
+      }
+      const snapshot = roomRef.current;
+      const me = profileRef.current;
+      if (!snapshot?.id || !me?.id) return;
+
+      isPollingRoomRef.current = true;
       try {
-        const nextRoom = await pollRoom(rId, pId);
+        const nextRoom = await pollRoom(snapshot.id, me.id);
         if (!active) return;
         const isInitial = joinedRoomIdRef.current !== nextRoom.id;
         joinedRoomIdRef.current = nextRoom.id;
         processActiveRoomMessages(nextRoom, isInitial);
-        setCurrentRoom(nextRoom);
+        applyRoomState(nextRoom);
       } catch (err: any) {
-        if (active && (err?.status === 403 || err?.status === 404)) {
-          setCurrentRoom(null);
+        if (!active) return;
+        if (err?.kicked) {
+          clearRoomSnapshotFromSession();
+          applyRoomState(null);
           joinedRoomIdRef.current = null;
-          showToast(err.message || '방 연결이 종료되었습니다.');
+          showToast(err.message || '방장에 의해 퇴장되었습니다.');
           refreshPublicRooms();
+          return;
+        }
+        // Self-healing sync: restore activeRoom on cold serverless instance instead of kicking user out
+        try {
+          const synced = await apiSyncRoom(snapshot, me);
+          if (!active) return;
+          const isInitial = joinedRoomIdRef.current !== synced.id;
+          joinedRoomIdRef.current = synced.id;
+          processActiveRoomMessages(synced, isInitial);
+          applyRoomState(synced);
+        } catch (syncErr: any) {
+          if (active && syncErr?.kicked) {
+            clearRoomSnapshotFromSession();
+            applyRoomState(null);
+            joinedRoomIdRef.current = null;
+            showToast(syncErr.message || '방장에 의해 퇴장되었습니다.');
+            refreshPublicRooms();
+            return;
+          }
+          // Otherwise keep currentRoom intact; never kick user out without explicit leave or kicked:true
+        }
+      } finally {
+        isPollingRoomRef.current = false;
+        if (active) {
+          timer = setTimeout(tick, getDelayMs());
         }
       }
     };
 
-    const timer = setInterval(tick, 900);
+    timer = setTimeout(tick, getDelayMs());
     return () => {
       active = false;
-      clearInterval(timer);
+      if (timer) clearTimeout(timer);
     };
-  }, [currentRoom?.id, profile?.id, processActiveRoomMessages, refreshPublicRooms, showToast]);
+  }, [applyRoomState, currentRoom?.id, profile?.id, processActiveRoomMessages, refreshPublicRooms, showToast]);
 
   const clearUnreadForRoom = useCallback((roomId: string) => {
     setUnreadCounts((prev) => {
+      if (!prev[roomId]) return prev;
+      const next = { ...prev };
+      delete next[roomId];
+      return next;
+    });
+    setMentionCounts((prev) => {
       if (!prev[roomId]) return prev;
       const next = { ...prev };
       delete next[roomId];
@@ -332,7 +852,7 @@ export default function App() {
       processActiveRoomMessages(room, true);
       clearUnreadForRoom(room.id);
       setInGameUnreadChat(0);
-      setCurrentRoom(room);
+      applyRoomState(room);
       setMobileLeftOpen(false);
       refreshPublicRooms();
     } catch (err: any) {
@@ -355,7 +875,7 @@ export default function App() {
       processActiveRoomMessages(room, true);
       clearUnreadForRoom(room.id);
       setInGameUnreadChat(0);
-      setCurrentRoom(room);
+      applyRoomState(room);
       setMobileLeftOpen(false);
       refreshPublicRooms();
     } catch (err: any) {
@@ -369,7 +889,8 @@ export default function App() {
   const handleLeaveRoom = async () => {
     if (!currentRoom || !profile) return;
     const oldId = currentRoom.id;
-    setCurrentRoom(null);
+    clearRoomSnapshotFromSession();
+    applyRoomState(null);
     joinedRoomIdRef.current = null;
     setInGameUnreadChat(0);
     await apiLeaveRoom(oldId, profile.id).catch(() => {});
@@ -396,30 +917,99 @@ export default function App() {
       }
     }
   };
+  onClickNotificationRef.current = handleClickSlideNotification;
 
-  const runRoomAction = async (action: string, extra: Record<string, any> = {}) => {
-    if (!currentRoom || !profile) return;
-    try {
-      const updated = await apiRoomAction(action, currentRoom.id, profile.id, extra);
-      processActiveRoomMessages(updated, false);
-      setCurrentRoom(updated);
-    } catch (err: any) {
-      showToast(err.message);
-      throw err;
-    }
-  };
+  const runRoomAction = useCallback(
+    async (action: string, extra: Record<string, any> = {}) => {
+      const snapshot = roomRef.current;
+      const me = profileRef.current;
+      if (!snapshot || !me) return;
+      try {
+        const updated = await apiRoomAction(action, snapshot.id, me.id, {
+          ...extra,
+          profile: me,
+          roomSnapshot: snapshot,
+        });
+        processActiveRoomMessages(updated, false);
+        applyRoomState(updated);
+      } catch (err: any) {
+        if (err?.kicked) {
+          clearRoomSnapshotFromSession();
+          applyRoomState(null);
+          joinedRoomIdRef.current = null;
+          showToast(err.message || '방장에 의해 퇴장되었습니다.');
+          refreshPublicRooms();
+          return;
+        }
+        showToast(err.message);
+        throw err;
+      }
+    },
+    [applyRoomState, processActiveRoomMessages, refreshPublicRooms, showToast]
+  );
+
+  const handleRematch = useCallback(() => runRoomAction('rematch'), [runRoomAction]);
+  const handleEndGame = useCallback(() => runRoomAction('endGame'), [runRoomAction]);
 
   const runGameAction = async (subAction: string, extra: Record<string, any> = {}) => {
     if (!currentRoom || !profile) return;
     try {
-      const updated = await apiGameAction(currentRoom.id, profile.id, subAction, extra);
+      const updated = await apiGameAction(currentRoom.id, profile.id, subAction, {
+        ...extra,
+        profile,
+        roomSnapshot: currentRoom,
+      });
       processActiveRoomMessages(updated, false);
-      setCurrentRoom(updated);
+      applyRoomState(updated);
     } catch (err: any) {
+      if (err?.kicked) {
+        clearRoomSnapshotFromSession();
+        applyRoomState(null);
+        joinedRoomIdRef.current = null;
+        showToast(err.message || '방장에 의해 퇴장되었습니다.');
+        refreshPublicRooms();
+        return;
+      }
       showToast(err.message);
       throw err;
     }
   };
+
+  const lastArcadeHudSyncRef = useRef(0);
+  const runArcadeAction = useCallback(
+    async (
+      subAction: string,
+      extra: Record<string, any> = {}
+    ): Promise<RoomClientState | void> => {
+      const snapshot = roomRef.current;
+      const me = profileRef.current;
+      if (!snapshot || !me) return;
+      try {
+        const updated = await apiGameAction(snapshot.id, me.id, subAction, {
+          ...extra,
+          profile: me,
+          roomSnapshot: snapshot,
+        });
+        processActiveRoomMessages(updated, false);
+        applyRoomState(updated);
+        return updated;
+      } catch (err: any) {
+        if (err?.kicked) {
+          clearRoomSnapshotFromSession();
+          applyRoomState(null);
+          joinedRoomIdRef.current = null;
+          showToast(err.message || '방장에 의해 퇴장되었습니다.');
+          refreshPublicRooms();
+          return;
+        }
+        if (subAction !== 'sync') {
+          showToast(err.message);
+        }
+        throw err;
+      }
+    },
+    [applyRoomState, processActiveRoomMessages, refreshPublicRooms, showToast]
+  );
 
   const handleToggleMute = () => {
     const next = !muted;
@@ -427,11 +1017,11 @@ export default function App() {
     setMuted(next);
   };
 
-  const handleToggleNotifMute = () => {
-    const next = !notifMuted;
-    soundFX.setNotifMuted(next);
-    setNotifMuted(next);
-    if (!next) {
+  const handleSelectNotifMode = (mode: NotifMode) => {
+    setNotifMode(mode);
+    soundFX.setNotifMode(mode);
+    setNotifMenuOpen(false);
+    if (mode !== 'mute') {
       soundFX.playNotificationChime();
     }
   };
@@ -445,7 +1035,7 @@ export default function App() {
   const renderCenterStage = () => {
     if (!currentRoom) {
       return (
-        <div className="flex flex-col items-center justify-center h-full p-6 bg-[#18191f] overflow-y-auto">
+        <div className="flex flex-col items-center justify-center h-full p-6 bg-[#313338] overflow-y-auto">
           <div className="w-full max-w-2xl space-y-6">
             <div className="text-center space-y-2">
               <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
@@ -645,6 +1235,32 @@ export default function App() {
       );
     }
 
+    if (g.type === 'pico') {
+      return (
+        <PicoGame
+          key={`${currentRoom.id}:pico`}
+          latestRoomRef={roomRef}
+          myId={profile.id}
+          onAction={runArcadeAction}
+          onRematch={handleRematch}
+          onEndGame={handleEndGame}
+        />
+      );
+    }
+
+    if (g.type === 'farm') {
+      return (
+        <FarmGame
+          key={`${currentRoom.id}:farm`}
+          latestRoomRef={roomRef}
+          myId={profile.id}
+          onAction={runArcadeAction}
+          onRematch={handleRematch}
+          onEndGame={handleEndGame}
+        />
+      );
+    }
+
     return null;
   };
 
@@ -654,7 +1270,11 @@ export default function App() {
   );
 
   return (
-    <div className="h-dvh w-screen overflow-hidden flex flex-col bg-[#111216] text-zinc-100">
+    <div
+      className={`h-dvh w-screen overflow-hidden flex flex-col bg-[#1e1f22] text-zinc-100 ${
+        lowSpecMode ? 'low-spec-mode' : ''
+      }`}
+    >
       {/* Main 3-Column Discord Layout */}
       <div className="flex-1 flex min-h-0 relative">
         {/* Left Sidebar Desktop */}
@@ -669,16 +1289,17 @@ export default function App() {
             onRefreshRooms={refreshPublicRooms}
             onCreateRoom={handleCreateRoom}
             onJoinRoom={handleJoinRoom}
-              onLeaveRoom={handleLeaveRoom}
-              onToggleTestBots={() => runRoomAction('toggleTestBots')}
-              unreadCounts={unreadCounts}
+            onLeaveRoom={handleLeaveRoom}
+            onToggleTestBots={() => runRoomAction('toggleTestBots')}
+            unreadCounts={unreadCounts}
+            mentionCounts={mentionCounts}
             onClearUnread={clearUnreadForRoom}
           />
         </div>
 
         {/* Center Column with Persistent Top Channel Bar (Desktop + Mobile) */}
-        <div className="flex-1 min-w-0 h-full flex flex-col">
-          <header className="h-14 px-3 sm:px-5 border-b border-white/7 bg-[#15161b] flex items-center justify-between gap-4 shrink-0">
+        <div className="flex-1 min-w-0 h-full flex flex-col bg-[#313338]">
+          <header className="h-14 px-3 sm:px-5 border-b border-white/7 bg-[#2b2d31] flex items-center justify-between gap-3 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
@@ -696,7 +1317,7 @@ export default function App() {
 
               {currentRoom ? (
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-zinc-500 font-bold">#</span>
+                  <span className="text-zinc-400 font-bold">#</span>
                   <h2 className="text-sm font-bold text-zinc-100 truncate">
                     {currentRoom.name}
                   </h2>
@@ -712,22 +1333,96 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              {/* Top-Bar Notification Chime Toggle (🔔/🔕) */}
+              {/* Low-Spec Mode Toggle (Default ON) */}
               <button
                 type="button"
-                onClick={handleToggleNotifMute}
-                title={notifMuted ? '메시지 알림음 켜기' : '메시지 알림음 끄기'}
-                className={`h-9 px-3 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  notifMuted
-                    ? 'bg-white/4 border-white/8 text-zinc-400 hover:text-zinc-200'
-                    : 'bg-amber-500/12 border-amber-500/30 text-amber-200 hover:bg-amber-500/20'
+                onClick={() => setLowSpecMode((prev) => !prev)}
+                title="애니메이션 및 블러 효과를 꺼서 학교 노트북 렉을 줄입니다"
+                className={`h-9 px-2.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  lowSpecMode
+                    ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-200 hover:bg-emerald-500/25'
+                    : 'bg-white/4 border-white/8 text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                <span aria-hidden="true">{notifMuted ? '🔕' : '🔔'}</span>
-                <span className="hidden sm:inline">
-                  {notifMuted ? '알림 꺼짐' : '알림 켜짐'}
-                </span>
+                <span aria-hidden="true">⚡</span>
+                <span className="hidden sm:inline">저사양 모드</span>
               </button>
+
+              {/* 3-Mode Notification Selector (🔔 전체 알림 | @ 멘션만 | 🔕 알림 끄기) */}
+              <div ref={notifMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setNotifMenuOpen((prev) => !prev)}
+                  title="알림 모드 설정"
+                  className={`h-9 px-3 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    notifMode === 'mute'
+                      ? 'bg-white/4 border-white/8 text-zinc-400 hover:text-zinc-200'
+                      : notifMode === 'mentions'
+                      ? 'bg-[#5865f2]/20 border-[#5865f2]/45 text-[#c9cdfb] hover:bg-[#5865f2]/30'
+                      : 'bg-amber-500/12 border-amber-500/30 text-amber-200 hover:bg-amber-500/20'
+                  }`}
+                >
+                  <span aria-hidden="true">
+                    {notifMode === 'all' ? '🔔' : notifMode === 'mentions' ? '@' : '🔕'}
+                  </span>
+                  <span className="hidden sm:inline">
+                    {notifMode === 'all'
+                      ? '전체 알림'
+                      : notifMode === 'mentions'
+                      ? '멘션만'
+                      : '알림 끄기'}
+                  </span>
+                </button>
+
+                {notifMenuOpen && (
+                  <div className="absolute right-0 top-11 z-40 w-60 rounded-xl bg-[#1e1f22] border border-white/12 shadow-2xl p-1.5 space-y-1">
+                    <div className="px-2.5 py-1 text-[11px] font-semibold text-zinc-400">
+                      알림 설정
+                    </div>
+                    {(
+                      [
+                        {
+                          id: 'all',
+                          label: '🔔 전체 알림',
+                          desc: '모든 메시지에 소리 및 팝업 알림',
+                        },
+                        {
+                          id: 'mentions',
+                          label: '@ 멘션만',
+                          desc: '@내닉네임 또는 @everyone 멘션 시에만 알림',
+                        },
+                        {
+                          id: 'mute',
+                          label: '🔕 알림 끄기',
+                          desc: '모든 알림음 및 팝업 무음',
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const active = notifMode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => handleSelectNotifMode(opt.id)}
+                          className={`w-full text-left px-2.5 py-2 rounded-lg transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#5865f2]/25 text-white border border-[#5865f2]/40'
+                              : 'text-zinc-300 hover:bg-white/[0.06] border border-transparent'
+                          }`}
+                        >
+                          <div className="text-xs font-semibold flex items-center justify-between">
+                            <span>{opt.label}</span>
+                            {active && <span className="text-[10px] text-amber-300">선택됨</span>}
+                          </div>
+                          <div className="text-[11px] text-zinc-400 mt-0.5 leading-snug">
+                            {opt.desc}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
 
               {currentRoom && (
                 <button
@@ -814,6 +1509,7 @@ export default function App() {
               onLeaveRoom={handleLeaveRoom}
               onToggleTestBots={() => runRoomAction('toggleTestBots')}
               unreadCounts={unreadCounts}
+              mentionCounts={mentionCounts}
               onClearUnread={clearUnreadForRoom}
             />
           </div>
@@ -821,7 +1517,7 @@ export default function App() {
             type="button"
             onClick={() => setMobileLeftOpen(false)}
             aria-label="닫기"
-            className="flex-1 bg-black/65"
+            className="flex-1 bg-black/75"
           />
         </div>
       )}
@@ -833,9 +1529,9 @@ export default function App() {
             type="button"
             onClick={() => setMobileRightOpen(false)}
             aria-label="닫기"
-            className="flex-1 bg-black/65"
+            className="flex-1 bg-black/75"
           />
-          <div className="w-80 max-w-[85vw] h-full relative z-10 flex flex-col bg-[#16171c]">
+          <div className="w-80 max-w-[85vw] h-full relative z-10 flex flex-col bg-[#2b2d31]">
             <button
               type="button"
               onClick={() => setMobileRightOpen(false)}
@@ -879,7 +1575,7 @@ export default function App() {
         />
       )}
 
-      {/* Bottom-Left Discord Slide-In Notification Popup */}
+      {/* Bottom-Right Discord Slide-In Notification Popup */}
       <NotificationToast
         notification={slideToast}
         onClickNotification={handleClickSlideNotification}

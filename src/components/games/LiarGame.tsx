@@ -558,8 +558,8 @@ export const LiarGame: React.FC<LiarGameProps> = ({
 
       {/* Intermediate Round End Modal */}
       {game.phase === 'ROUND_END' && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl bg-[#1a1c23] border border-white/12 p-6 shadow-2xl text-center space-y-4">
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#2b2d31] border border-white/12 p-6 shadow-2xl text-center space-y-4">
             <div className="text-xs font-bold text-amber-300">
               라운드 {currentRound} / {totalRounds} 종료
             </div>
@@ -625,8 +625,8 @@ export const LiarGame: React.FC<LiarGameProps> = ({
 
       {/* Final Podium Leaderboard Modal */}
       {game.phase === 'ENDED' && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="w-full max-w-lg rounded-3xl bg-[#1a1c23] border border-amber-400/30 p-6 shadow-2xl text-center space-y-4 my-auto">
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/85 p-4 overflow-y-auto">
+          <div className="w-full max-w-lg rounded-3xl bg-[#2b2d31] border border-amber-400/30 p-6 shadow-2xl text-center space-y-4 my-auto">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/35 text-xs font-bold text-amber-300">
               <Trophy className="w-3.5 h-3.5" /> 총 {totalRounds}라운드 최종 결과
             </div>

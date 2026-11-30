@@ -61,6 +61,20 @@ const GAMES: GameMeta[] = [
     minPlayers: 2,
     desc: '초성·끝말잇기·암산 서바이벌',
   },
+  {
+    type: 'pico',
+    icon: '🐱',
+    name: '피코 파크',
+    minPlayers: 2,
+    desc: '10스테이지 협동 퍼즐 · 머리 밟기',
+  },
+  {
+    type: 'farm',
+    icon: '🌾',
+    name: '다함께 농장',
+    minPlayers: 1,
+    desc: '6종 작물 · 가축 · 요리 · 협동 농장',
+  },
 ];
 
 interface LobbyCenterProps {
@@ -144,10 +158,12 @@ export const LobbyCenter: React.FC<LobbyCenterProps> = ({
     setPollOpen(false);
   };
 
+  const myPlayer = room.players.find((p) => p.id === myId);
+
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[#18191f]">
+    <div className="flex flex-col h-full min-h-0 bg-[#313338]">
       {/* Top Game Launcher Bar */}
-      <div className="p-4 border-b border-white/7 bg-[#15161b] shrink-0">
+      <div className="p-4 border-b border-white/7 bg-[#2b2d31] shrink-0">
         <div className="flex items-center justify-between gap-3 mb-3">
           <div>
             <h2 className="text-sm font-bold text-zinc-100">
@@ -174,21 +190,29 @@ export const LobbyCenter: React.FC<LobbyCenterProps> = ({
           )}
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-6 gap-2">
           {GAMES.map((g) => {
             const enough = room.players.length >= g.minPlayers;
-            const disabled = !isHost || !enough;
+            const allowClickAnyway = isHost && g.type === 'pico' && !enough;
+            const disabled = !isHost || (!enough && !allowClickAnyway);
             return (
               <button
                 key={g.type}
                 type="button"
                 disabled={disabled}
                 onClick={() => openGameClick(g)}
+                title={
+                  !enough && g.type === 'pico'
+                    ? '👥 피코 파크는 2명 이상부터 시작할 수 있습니다!'
+                    : undefined
+                }
                 className={`group text-left p-2.5 rounded-xl border transition-all flex flex-col justify-between min-h-[82px] ${
                   !isHost
                     ? 'bg-[#1b1d24] border-white/6 opacity-80 cursor-default'
                     : enough
                     ? 'bg-[#1d2029] border-white/8 hover:border-amber-400/50 hover:bg-[#232734] cursor-pointer'
+                    : allowClickAnyway
+                    ? 'bg-[#181a20] border-white/5 opacity-65 hover:border-rose-400/40 cursor-pointer'
                     : 'bg-[#181a20] border-white/5 opacity-55 cursor-not-allowed'
                 }`}
               >
@@ -220,8 +244,10 @@ export const LobbyCenter: React.FC<LobbyCenterProps> = ({
         <ChatFeed
           messages={room.messages}
           myId={myId}
+          myNickname={myPlayer?.nickname}
+          players={room.players}
           isHost={isHost}
-          placeholder={`#${room.name}에 메시지 보내기...`}
+          placeholder={`#${room.name}에 메시지 보내기... (@ 입력 시 멤버 멘션)`}
           onSendMessage={onSendMessage}
           onDeleteMessage={onDeleteMessage}
           onReact={onReact}
@@ -232,8 +258,8 @@ export const LobbyCenter: React.FC<LobbyCenterProps> = ({
 
       {/* Match Setup Modal (Gomoku / Chess / WordChain / Liar) */}
       {matchModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl bg-[#1a1c23] border border-white/10 p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#2b2d31] border border-white/10 p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-base font-bold text-zinc-100">
                 {matchModal === 'gomoku'
@@ -455,8 +481,8 @@ export const LobbyCenter: React.FC<LobbyCenterProps> = ({
 
       {/* Quick Poll Modal */}
       {pollOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl bg-[#1a1c23] border border-white/10 p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#2b2d31] border border-white/10 p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-base font-bold text-zinc-100">📊 빠른 투표 만들기</h3>
               <button

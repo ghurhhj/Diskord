@@ -31,11 +31,11 @@ export const RulesBadge: React.FC<RulesBadgeProps> = ({ title, rules }) => {
 
       {open && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
           onClick={() => setOpen(false)}
         >
           <div
-            className="w-full max-w-md rounded-2xl bg-[#1a1c23] border border-white/12 p-5 shadow-2xl space-y-4"
+            className="w-full max-w-md rounded-2xl bg-[#2b2d31] border border-white/12 p-5 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/8">

@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { RotateCcw, X } from 'lucide-react';
 import { getLegalChessMoves } from '../../../api/_engine/chessLogic';
-import type { ChessColor, ChessPiece, ChessPieceType, ChessState, Player } from '../../types/game';
+import type { ChessColor, ChessPieceType, ChessState, Player } from '../../types/game';
 import { soundFX } from '../../utils/sound';
 import { RulesBadge } from './RulesBadge';
 
@@ -28,7 +28,7 @@ const ChessPieceSvg: React.FC<ChessPieceSvgProps> = ({
     <svg
       viewBox="0 0 45 45"
       style={style}
-      className={`${className} select-none pointer-events-none drop-shadow-[0_2px_2px_rgba(0,0,0,0.45)]`}
+      className={`${className} select-none pointer-events-none drop-shadow-[0_2px_2px_rgba(0,0,0,0.45)] low-spec-no-glow`}
       aria-hidden="true"
     >
       {type === 'p' && (
@@ -134,6 +134,106 @@ const ChessPieceSvg: React.FC<ChessPieceSvgProps> = ({
   );
 };
 
+interface ChessBoardGridProps {
+  board: ChessState['board'];
+  lastMove: ChessState['lastMove'];
+  inCheck: ChessState['inCheck'];
+  flipped: boolean;
+  selected: [number, number] | null;
+  selectedMoves: Array<{ to: [number, number] }>;
+  onSquareClick: (r: number, c: number) => void;
+}
+
+const ChessBoardGrid = React.memo<ChessBoardGridProps>(
+  ({ board, lastMove, inCheck, flipped, selected, selectedMoves, onSquareClick }) => {
+    const rowOrder = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+    const colOrder = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+
+    return (
+      <div className="w-full max-w-[520px] p-2.5 rounded-2xl bg-[#262421] border border-white/10 shadow-xl">
+        <div
+          className="aspect-square w-full max-w-[500px] mx-auto grid grid-cols-8 overflow-hidden rounded-lg ring-1 ring-black/40"
+          style={{ gridTemplateRows: 'repeat(8, minmax(0, 1fr))' }}
+        >
+          {rowOrder.map((r) =>
+            colOrder.map((c) => {
+              const isLight = (r + c) % 2 === 0;
+              const piece = board[r][c];
+              const isSelected = selected?.[0] === r && selected?.[1] === c;
+              const isLastMove =
+                (lastMove?.from[0] === r && lastMove?.from[1] === c) ||
+                (lastMove?.to[0] === r && lastMove?.to[1] === c);
+              const legalTarget = selectedMoves.find(
+                (m) => m.to[0] === r && m.to[1] === c
+              );
+              const isCheckedKing = piece?.type === 'k' && piece.color === inCheck;
+
+              const baseBg = isLight ? 'bg-[#eeeed2]' : 'bg-[#769656]';
+              const coordText = isLight ? 'text-[#769656]' : 'text-[#eeeed2]';
+
+              return (
+                <button
+                  key={`${r}-${c}`}
+                  type="button"
+                  onClick={() => onSquareClick(r, c)}
+                  aria-label={`${FILES[c]}${8 - r}`}
+                  className={`relative w-full h-full overflow-hidden flex items-center justify-center select-none cursor-pointer focus:outline-none ${baseBg}`}
+                >
+                  {(isSelected || isLastMove) && !isCheckedKing && (
+                    <span
+                      className={`absolute inset-0 pointer-events-none ${
+                        isSelected ? 'bg-[#f6f669]/80' : 'bg-[#f6f669]/55'
+                      }`}
+                    />
+                  )}
+                  {isCheckedKing && (
+                    <span className="absolute inset-0 bg-rose-600/75 pointer-events-none" />
+                  )}
+                  {c === (flipped ? 7 : 0) && (
+                    <span
+                      className={`absolute top-0.5 left-1 font-mono-tabular text-[10px] font-bold leading-none z-20 pointer-events-none ${coordText}`}
+                    >
+                      {8 - r}
+                    </span>
+                  )}
+                  {r === (flipped ? 0 : 7) && (
+                    <span
+                      className={`absolute bottom-0.5 right-1 font-mono-tabular text-[10px] font-bold leading-none z-20 pointer-events-none ${coordText}`}
+                    >
+                      {FILES[c]}
+                    </span>
+                  )}
+                  {legalTarget && !piece && (
+                    <span className="w-3.5 h-3.5 rounded-full bg-black/22 z-20 pointer-events-none" />
+                  )}
+                  {legalTarget && piece && (
+                    <span className="absolute inset-1 rounded-full border-[4px] border-black/25 z-20 pointer-events-none" />
+                  )}
+                  {piece && (
+                    <ChessPieceSvg
+                      color={piece.color}
+                      type={piece.type}
+                      style={{
+                        position: 'absolute',
+                        inset: '12%',
+                        width: '76%',
+                        height: '76%',
+                        pointerEvents: 'none',
+                        zIndex: 10,
+                      }}
+                    />
+                  )}
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+    );
+  }
+);
+ChessBoardGrid.displayName = 'ChessBoardGrid';
+
 interface ChessGameProps {
   game: ChessState;
   players: Player[];
@@ -208,7 +308,7 @@ export const ChessGame: React.FC<ChessGameProps> = ({
     );
   }, [legalMoves, selected]);
 
-  const handleSquareClick = async (r: number, c: number) => {
+  const handleSquareClick = useCallback(async (r: number, c: number) => {
     if (!isMyTurn) return;
 
     const matchingMoves = selectedMoves.filter((m) => m.to[0] === r && m.to[1] === c);
@@ -233,7 +333,7 @@ export const ChessGame: React.FC<ChessGameProps> = ({
     } else {
       setSelected(null);
     }
-  };
+  }, [isMyTurn, selectedMoves, selected, game.board, myColor, onAction]);
 
   const handleRequestTakeback = async () => {
     if (submittingTakeback || game.winnerId || !myColor || !myHasMoved || game.takebackRequest) return;
@@ -255,23 +355,6 @@ export const ChessGame: React.FC<ChessGameProps> = ({
     }
   };
 
-  const renderPiece = (piece: ChessPiece) => (
-    <ChessPieceSvg
-      color={piece.color}
-      type={piece.type}
-      style={{
-        position: 'absolute',
-        inset: '12%',
-        width: '76%',
-        height: '76%',
-        pointerEvents: 'none',
-        zIndex: 10,
-      }}
-    />
-  );
-
-  const rowOrder = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
-  const colOrder = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
   const pendingTakeback = !game.winnerId ? game.takebackRequest : null;
   const matchKey = game.startedAt ?? 0;
   const withinStartWindow = game.startedAt ? bannerNow - game.startedAt < 10_000 : game.history.length <= 1;
@@ -465,81 +548,15 @@ export const ChessGame: React.FC<ChessGameProps> = ({
           )}
 
           {/* Classic Chess.com Style 8x8 Board with Strict 1:1 Equal Squares */}
-          <div className="w-full max-w-[520px] p-2.5 rounded-2xl bg-[#262421] border border-white/10 shadow-2xl">
-            <div
-              className="aspect-square w-full max-w-[500px] mx-auto grid grid-cols-8 overflow-hidden rounded-lg ring-1 ring-black/40"
-              style={{ gridTemplateRows: 'repeat(8, minmax(0, 1fr))' }}
-            >
-              {rowOrder.map((r) =>
-                colOrder.map((c) => {
-                  const isLight = (r + c) % 2 === 0;
-                  const piece = game.board[r][c];
-                  const isSelected = selected?.[0] === r && selected?.[1] === c;
-                  const isLastMove =
-                    (game.lastMove?.from[0] === r && game.lastMove?.from[1] === c) ||
-                    (game.lastMove?.to[0] === r && game.lastMove?.to[1] === c);
-                  const legalTarget = selectedMoves.find(
-                    (m) => m.to[0] === r && m.to[1] === c
-                  );
-                  const isCheckedKing =
-                    piece?.type === 'k' && piece.color === game.inCheck;
-
-                  const baseBg = isLight ? 'bg-[#eeeed2]' : 'bg-[#769656]';
-                  const coordText = isLight ? 'text-[#769656]' : 'text-[#eeeed2]';
-
-                  return (
-                    <button
-                      key={`${r}-${c}`}
-                      type="button"
-                      onClick={() => handleSquareClick(r, c)}
-                      aria-label={`${FILES[c]}${8 - r}`}
-                      className={`relative w-full h-full overflow-hidden flex items-center justify-center select-none cursor-pointer focus:outline-none ${baseBg}`}
-                    >
-                      {/* Last move & selection soft yellow overlay */}
-                      {(isSelected || isLastMove) && !isCheckedKing && (
-                        <span
-                          className={`absolute inset-0 pointer-events-none ${
-                            isSelected ? 'bg-[#f6f669]/80' : 'bg-[#f6f669]/55'
-                          }`}
-                        />
-                      )}
-
-                      {/* Check highlight */}
-                      {isCheckedKing && (
-                        <span className="absolute inset-0 bg-rose-600/75 pointer-events-none" />
-                      )}
-
-                      {/* Subtle edge coordinate labels */}
-                      {c === (flipped ? 7 : 0) && (
-                        <span
-                          className={`absolute top-0.5 left-1 font-mono-tabular text-[10px] font-bold leading-none z-20 pointer-events-none ${coordText}`}
-                        >
-                          {8 - r}
-                        </span>
-                      )}
-                      {r === (flipped ? 0 : 7) && (
-                        <span
-                          className={`absolute bottom-0.5 right-1 font-mono-tabular text-[10px] font-bold leading-none z-20 pointer-events-none ${coordText}`}
-                        >
-                          {FILES[c]}
-                        </span>
-                      )}
-
-                      {/* Legal move indicator */}
-                      {legalTarget && !piece && (
-                        <span className="w-3.5 h-3.5 rounded-full bg-black/22 z-20 pointer-events-none" />
-                      )}
-                      {legalTarget && piece && (
-                        <span className="absolute inset-1 rounded-full border-[4px] border-black/25 z-20 pointer-events-none" />
-                      )}
-
-                      {piece && renderPiece(piece)}
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </div>
+          <ChessBoardGrid
+            board={game.board}
+            lastMove={game.lastMove}
+            inCheck={game.inCheck}
+            flipped={flipped}
+            selected={selected}
+            selectedMoves={selectedMoves}
+            onSquareClick={handleSquareClick}
+          />
 
           {/* Takeback Request Button Below Board */}
           {!game.winnerId && myColor && game.history.length >= 1 && (
@@ -614,8 +631,8 @@ export const ChessGame: React.FC<ChessGameProps> = ({
 
       {/* Pawn Promotion Modal */}
       {promotionChoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="rounded-2xl bg-[#1a1c23] border border-white/10 p-5 shadow-2xl text-center">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+          <div className="rounded-2xl bg-[#2b2d31] border border-white/10 p-5 shadow-2xl text-center">
             <h3 className="text-sm font-bold text-zinc-100 mb-3">폰 승격 기물 선택</h3>
             <div className="flex items-center gap-2">
               {(['q', 'r', 'b', 'n'] as ChessPieceType[]).map((promo) => (

@@ -5,7 +5,9 @@ export type GameType =
   | 'liar'
   | 'mafia'
   | 'catchmind'
-  | 'bomb';
+  | 'bomb'
+  | 'pico'
+  | 'farm';
 
 export interface UserProfile {
   id: string;
@@ -314,6 +316,137 @@ export interface BombState {
   nextBotAnswerAt?: number;
 }
 
+/* ==================== 10. PICO PARK CO-OP (10 STAGES) ==================== */
+export interface PicoPlayerState {
+  id: string;
+  color: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facing: 1 | -1;
+  onGround: boolean;
+  alive: boolean;
+  enteredDoor: boolean;
+  updatedAt: number;
+}
+
+export interface PicoCrateState {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  requiredPlayers: number;
+}
+
+export interface PicoEnemyState {
+  id: string;
+  x: number;
+  y: number;
+  vx: number;
+  minX: number;
+  maxX: number;
+}
+
+export interface PicoState {
+  type: 'pico';
+  stage: number;
+  totalStages: number;
+  stageAttempt: number;
+  phase: 'ACTIVE' | 'STAGE_CLEAR' | 'GAME_END';
+  phaseEndsAt?: number;
+  players: Record<string, PicoPlayerState>;
+  crates: PicoCrateState[];
+  switches: Record<string, boolean>;
+  switchLatchUntil?: Record<string, number>;
+  lifts: Record<string, number>;
+  bridges: Record<string, number>;
+  crumbleTriggeredAt: Record<string, number>;
+  seesawAngle: number;
+  enemies: PicoEnemyState[];
+  keyPickedUpBy: string | null;
+  doorUnlocked: boolean;
+  winReason: string | null;
+  tickSeq: number;
+}
+
+/* ==================== 11. CO-OP FARM (다함께 농장) ==================== */
+export type FarmCropType = 'wheat' | 'carrot' | 'strawberry' | 'corn' | 'watermelon' | 'pumpkin';
+export type FarmProductType = 'egg' | 'milk';
+export type FarmDishType = 'bread' | 'soup' | 'cake' | 'juice' | 'pie';
+
+export interface FarmCargoItem {
+  category: 'crop' | 'product' | 'dish';
+  item: FarmCropType | FarmProductType | FarmDishType;
+  golden?: boolean;
+}
+
+export type FarmCarryingItem =
+  | { kind: 'seed'; crop: FarmCropType; count: number }
+  | { kind: 'water'; charges: number }
+  | { kind: 'basket'; items: FarmCargoItem[] }
+  | null;
+
+export interface FarmPlotState {
+  id: number; // 0..23
+  x: number;
+  y: number;
+  unlocked: boolean;
+  crop: FarmCropType | null;
+  progress: number; // 0..1
+  watered: boolean;
+  ready: boolean;
+  golden?: boolean;
+}
+
+export interface FarmAnimalPenState {
+  unlocked: boolean;
+  progress: number; // 0..1
+  ready: boolean;
+  fedBoostUntil: number;
+}
+
+export interface FarmWeatherEvent {
+  kind: 'rain' | 'sunshine';
+  label: string;
+  endsAt: number;
+}
+
+export interface FarmPlayerState {
+  id: string;
+  color: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facing: 1 | -1;
+  carrying: FarmCarryingItem;
+  updatedAt: number;
+}
+
+export interface FarmState {
+  type: 'farm';
+  gold: number;
+  totalHarvested: number;
+  totalCrafted: number;
+  milestoneLevel: number; // 0..10 completed
+  plotLevel: number; // 1 (8 plots), 2 (16 plots), 3 (24 plots)
+  seedLevel: number; // 1..6 (wheat, carrot, strawberry, corn, watermelon, pumpkin)
+  sprinklerLevel: number; // 0..3
+  cartLevel: number; // 0..2 (capacity 1..3)
+  bootLevel: number; // 0..3
+  coop: FarmAnimalPenState;
+  barn: FarmAnimalPenState;
+  kitchenSlots: FarmCargoItem[];
+  activeEvent: FarmWeatherEvent | null;
+  nextEventAt: number;
+  lastSprinklerAt: number;
+  players: Record<string, FarmPlayerState>;
+  plots: FarmPlotState[];
+  tickSeq: number;
+}
+
 export type ActiveGameState =
   | GomokuState
   | ChessState
@@ -321,7 +454,9 @@ export type ActiveGameState =
   | LiarState
   | MafiaState
   | CatchMindState
-  | BombState;
+  | BombState
+  | PicoState
+  | FarmState;
 
 export interface RoomMessagePreview {
   id: string;

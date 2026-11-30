@@ -10,19 +10,20 @@ const isProd = process.env.NODE_ENV === 'production';
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '2mb' }));
+  app.use(express.text({ type: ['text/plain', 'application/octet-stream'], limit: '2mb' }));
 
   // Mount Vercel-compatible serverless handlers
   app.all('/api/rooms', (req, res) => {
     Promise.resolve(roomsHandler(req as any, res as any)).catch((err) => {
       console.error('roomsHandler error:', err);
-      if (!res.headersSent) res.status(500).json({ ok: false, error: '서버 오류가 발생했습니다.' });
+      if (!res.headersSent) res.status(200).json({ ok: false, error: '서버 오류가 발생했습니다.' });
     });
   });
 
   app.all('/api/validate-word', (req, res) => {
     Promise.resolve(validateWordHandler(req as any, res as any)).catch((err) => {
       console.error('validateWordHandler error:', err);
-      if (!res.headersSent) res.status(500).json({ ok: false, error: '단어 검증 오류가 발생했습니다.' });
+      if (!res.headersSent) res.status(200).json({ ok: false, error: '단어 검증 오류가 발생했습니다.' });
     });
   });
 

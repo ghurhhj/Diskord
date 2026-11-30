@@ -26,17 +26,22 @@ async function postApi<T = any>(payload: Record<string, any>): Promise<T> {
   if (!res.ok || data.ok === false) {
     const err = new Error(data.error || '요청 처리 중 오류가 발생했습니다.') as Error & {
       needsPassword?: boolean;
+      kicked?: boolean;
       status?: number;
     };
     err.needsPassword = data.needsPassword;
+    err.kicked = Boolean(data.kicked);
     err.status = res.status;
     throw err;
   }
   return data;
 }
 
-export async function fetchPublicRooms(): Promise<RoomPublicSummary[]> {
-  const res = await fetch('/api/rooms', { cache: 'no-store' });
+export async function fetchPublicRooms(playerId?: string): Promise<RoomPublicSummary[]> {
+  const url = playerId
+    ? `/api/rooms?${new URLSearchParams({ playerId, userId: playerId }).toString()}`
+    : '/api/rooms';
+  const res = await fetch(url, { cache: 'no-store' });
   const data = await safeParseJsonResponse(res);
   if (!res.ok || data.ok === false) {
     throw new Error(data.error || '방 목록을 불러오지 못했습니다.');
@@ -45,14 +50,33 @@ export async function fetchPublicRooms(): Promise<RoomPublicSummary[]> {
 }
 
 export async function pollRoom(roomId: string, playerId: string): Promise<RoomClientState> {
-  const params = new URLSearchParams({ roomId, playerId });
+  const params = new URLSearchParams({ roomId, playerId, userId: playerId });
   const res = await fetch(`/api/rooms?${params.toString()}`, { cache: 'no-store' });
   const data = await safeParseJsonResponse(res);
-  if (!res.ok || data.ok === false) {
-    const err = new Error(data.error || '방 상태를 가져오지 못했습니다.') as Error & { status?: number };
+  if (!res.ok || data.ok === false || !data.room) {
+    const err = new Error(data.error || '방 상태를 가져오지 못했습니다.') as Error & {
+      status?: number;
+      kicked?: boolean;
+    };
     err.status = res.status;
+    err.kicked = Boolean(data.kicked);
     throw err;
   }
+  return data.room;
+}
+
+export async function apiSyncRoom(
+  room: RoomClientState,
+  profile: UserProfile
+): Promise<RoomClientState> {
+  const data = await postApi<{ room: RoomClientState }>({
+    action: 'sync_room',
+    roomId: room.id,
+    playerId: profile.id,
+    userId: profile.id,
+    profile,
+    roomSnapshot: room,
+  });
   return data.room;
 }
 
@@ -82,6 +106,46 @@ export async function apiJoinRoom(
 
 export async function apiLeaveRoom(roomId: string, playerId: string): Promise<void> {
   await postApi({ action: 'leave', roomId, playerId });
+}
+
+export async function apiHeartbeat(
+  playerId: string,
+  room?: RoomClientState | null,
+  profile?: UserProfile | null
+): Promise<RoomClientState | null> {
+  const data = await postApi<{ room?: RoomClientState }>({
+    action: 'heartbeat',
+    roomId: room?.id,
+    playerId,
+    userId: playerId,
+    profile: profile ?? undefined,
+    roomSnapshot: room ?? undefined,
+  });
+  return data.room ?? null;
+}
+
+export function sendLeaveBeacon(roomId: string, playerId: string): void {
+  if (!roomId || !playerId) return;
+  const payload = JSON.stringify({ action: 'leave', roomId, playerId });
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+      const blob = new Blob([payload], { type: 'application/json' });
+      const queued = navigator.sendBeacon('/api/rooms', blob);
+      if (queued) return;
+    }
+  } catch {
+    // Fallback to keepalive fetch
+  }
+  try {
+    fetch('/api/rooms', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // Ignore unload errors
+  }
 }
 
 export async function apiRoomAction(

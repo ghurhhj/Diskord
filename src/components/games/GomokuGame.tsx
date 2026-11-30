@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { RotateCcw, ShieldAlert, X } from 'lucide-react';
 import { getRenjuForbiddenReason, type RenjuForbiddenReason } from '../../../api/_engine/gomokuLogic';
 import type { GomokuState, Player } from '../../types/game';
@@ -7,6 +7,143 @@ import { RulesBadge } from './RulesBadge';
 
 const COLS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O'];
 const STAR_POINTS = new Set(['3,3', '3,11', '7,7', '11,3', '11,11']);
+
+function formatForbiddenMsg(reason: RenjuForbiddenReason): string {
+  if (reason === '3-3') return '렌주 공식 금수: 흑돌 쌍삼(3·3) 위치에는 착수할 수 없습니다!';
+  if (reason === '4-4') return '렌주 공식 금수: 흑돌 쌍사(4·4) 위치에는 착수할 수 없습니다!';
+  return '렌주 공식 금수: 흑돌 장목(6목 이상) 위치에는 착수할 수 없습니다!';
+}
+
+interface GomokuBoardGridProps {
+  board: GomokuState['board'];
+  lastMove: GomokuState['lastMove'];
+  winSet: Set<string>;
+  forbiddenMap: Map<string, RenjuForbiddenReason>;
+  isMyTurn: boolean;
+  turn: GomokuState['turn'];
+  onCellClick: (r: number, c: number) => void;
+}
+
+const GomokuBoardGrid = React.memo<GomokuBoardGridProps>(
+  ({ board, lastMove, winSet, forbiddenMap, isMyTurn, turn, onCellClick }) => {
+    const [hoverCell, setHoverCell] = useState<{ r: number; c: number } | null>(null);
+
+    return (
+      <div className="p-3 sm:p-4 rounded-2xl bg-[#c99b56] border-2 border-[#8c622b] shadow-xl select-none w-full max-w-[572px] mx-auto">
+        <div className="flex items-center mb-1">
+          <div className="w-5 mr-1 shrink-0" />
+          <div className="grid grid-cols-15 w-full max-w-[520px] mx-auto">
+            {COLS.map((col) => (
+              <div
+                key={col}
+                className="text-center font-mono-tabular text-[10px] font-bold text-[#4a3110]"
+              >
+                {col}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex items-stretch">
+          <div className="grid grid-rows-15 w-5 mr-1 shrink-0">
+            {Array.from({ length: 15 }, (_, r) => (
+              <div
+                key={r}
+                className="flex items-center justify-center font-mono-tabular text-[10px] font-bold text-[#4a3110]"
+              >
+                {15 - r}
+              </div>
+            ))}
+          </div>
+
+          <div className="aspect-square w-full max-w-[520px] mx-auto grid grid-cols-15 grid-rows-15 bg-[#dfb673] border border-[#6e4b1c]">
+            {board.map((row, r) =>
+              row.map((cell, c) => {
+                const isLast = lastMove?.r === r && lastMove?.c === c;
+                const isWinCell = winSet.has(`${r},${c}`);
+                const isHovered = hoverCell?.r === r && hoverCell?.c === c;
+                const forbiddenReason = cell === 0 ? forbiddenMap.get(`${r},${c}`) : undefined;
+                const forbidden = Boolean(forbiddenReason);
+
+                return (
+                  <button
+                    key={`${r}-${c}`}
+                    type="button"
+                    disabled={!isMyTurn || cell !== 0}
+                    onMouseEnter={() => setHoverCell({ r, c })}
+                    onMouseLeave={() => setHoverCell(null)}
+                    onClick={() => onCellClick(r, c)}
+                    title={forbiddenReason ? formatForbiddenMsg(forbiddenReason) : undefined}
+                    aria-label={`${COLS[c]}${15 - r}`}
+                    className="aspect-square w-full h-full overflow-hidden relative cursor-pointer disabled:cursor-default focus:outline-none p-0 m-0"
+                  >
+                    <span
+                      className="absolute bg-[#5c3e14]/75 pointer-events-none"
+                      style={{
+                        height: '1px',
+                        left: c === 0 ? '50%' : 0,
+                        right: c === 14 ? '50%' : 0,
+                        top: '50%',
+                      }}
+                    />
+                    <span
+                      className="absolute bg-[#5c3e14]/75 pointer-events-none"
+                      style={{
+                        width: '1px',
+                        top: r === 0 ? '50%' : 0,
+                        bottom: r === 14 ? '50%' : 0,
+                        left: '50%',
+                      }}
+                    />
+                    {cell === 0 && STAR_POINTS.has(`${r},${c}`) && !forbidden && (
+                      <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-0 w-1.5 h-1.5 rounded-full bg-[#4a3110] pointer-events-none" />
+                    )}
+                    {forbidden && (
+                      <span
+                        className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-20 font-bold leading-none select-none pointer-events-none transition-transform ${
+                          isHovered ? 'text-[12px] scale-110 opacity-100' : 'text-[10px] opacity-80'
+                        }`}
+                      >
+                        🚫
+                      </span>
+                    )}
+                    {cell === 0 && isMyTurn && isHovered && !forbidden && (
+                      <span
+                        className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-[76%] h-[76%] rounded-full opacity-45 pointer-events-none ${
+                          turn === 1 ? 'bg-zinc-950' : 'bg-zinc-50'
+                        }`}
+                      />
+                    )}
+                    {cell !== 0 && (
+                      <span
+                        className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-[76%] h-[76%] rounded-full shadow-md flex items-center justify-center pointer-events-none transition-transform ${
+                          cell === 1
+                            ? 'bg-gradient-to-br from-zinc-700 via-zinc-900 to-black border border-zinc-800'
+                            : 'bg-gradient-to-br from-white via-zinc-100 to-zinc-300 border border-zinc-400'
+                        } ${isWinCell ? 'ring-2 ring-amber-400 scale-105' : ''}`}
+                      >
+                        {isLast && (
+                          <span
+                            className={`w-2 h-2 rounded-full low-spec-no-glow ${
+                              cell === 1
+                                ? 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)]'
+                                : 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.9)]'
+                            }`}
+                          />
+                        )}
+                      </span>
+                    )}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+);
+GomokuBoardGrid.displayName = 'GomokuBoardGrid';
 
 interface GomokuGameProps {
   game: GomokuState;
@@ -27,7 +164,6 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
   onRematch,
   onEndGame,
 }) => {
-  const [hoverCell, setHoverCell] = useState<{ r: number; c: number } | null>(null);
   const [now, setNow] = useState(Date.now());
   const [errorMsg, setErrorMsg] = useState('');
   const [bannerDismissedFor, setBannerDismissedFor] = useState<number | null>(null);
@@ -64,8 +200,9 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
     bannerDismissedFor !== matchKey &&
     (game.moveCount <= 1 || withinStartWindow);
 
-  const winSet = new Set(
-    (game.winLine ?? []).map((pt) => `${pt.r},${pt.c}`)
+  const winSet = useMemo(
+    () => new Set((game.winLine ?? []).map((pt) => `${pt.r},${pt.c}`)),
+    [game.winLine]
   );
 
   const forbiddenMap = useMemo(() => {
@@ -82,13 +219,7 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
     return map;
   }, [game.board, game.renju33, game.winnerId, game.turn]);
 
-  const formatForbiddenMsg = (reason: RenjuForbiddenReason) => {
-    if (reason === '3-3') return '렌주 공식 금수: 흑돌 쌍삼(3·3) 위치에는 착수할 수 없습니다!';
-    if (reason === '4-4') return '렌주 공식 금수: 흑돌 쌍사(4·4) 위치에는 착수할 수 없습니다!';
-    return '렌주 공식 금수: 흑돌 장목(6목 이상) 위치에는 착수할 수 없습니다!';
-  };
-
-  const handleCellClick = async (r: number, c: number) => {
+  const handleCellClick = useCallback(async (r: number, c: number) => {
     if (!isMyTurn || game.board[r][c] !== 0) return;
     const reason = game.turn === 1 && game.renju33 ? forbiddenMap.get(`${r},${c}`) : undefined;
     if (reason) {
@@ -102,7 +233,7 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
     } catch (err: any) {
       setErrorMsg(err?.message || '착수할 수 없습니다.');
     }
-  };
+  }, [isMyTurn, game.board, game.turn, game.renju33, forbiddenMap, onAction]);
 
   return (
     <div className="flex flex-col h-full bg-[#14151a] overflow-y-auto">
@@ -273,134 +404,15 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
         )}
 
         {/* 15x15 Wooden Board */}
-        <div className="p-3 sm:p-4 rounded-2xl bg-[#c99b56] border-2 border-[#8c622b] shadow-2xl select-none w-full max-w-[572px] mx-auto">
-          {/* Column Labels */}
-          <div className="flex items-center mb-1">
-            <div className="w-5 mr-1 shrink-0" />
-            <div className="grid grid-cols-15 w-full max-w-[520px] mx-auto">
-              {COLS.map((col) => (
-                <div
-                  key={col}
-                  className="text-center font-mono-tabular text-[10px] font-bold text-[#4a3110]"
-                >
-                  {col}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex items-stretch">
-            {/* Row Labels */}
-            <div className="grid grid-rows-15 w-5 mr-1 shrink-0">
-              {Array.from({ length: 15 }, (_, r) => (
-                <div
-                  key={r}
-                  className="flex items-center justify-center font-mono-tabular text-[10px] font-bold text-[#4a3110]"
-                >
-                  {15 - r}
-                </div>
-              ))}
-            </div>
-
-            {/* Strict 15x15 Square Grid */}
-            <div className="aspect-square w-full max-w-[520px] mx-auto grid grid-cols-15 grid-rows-15 bg-[#dfb673] border border-[#6e4b1c]">
-              {game.board.map((row, r) =>
-                row.map((cell, c) => {
-                  const isLast = game.lastMove?.r === r && game.lastMove?.c === c;
-                  const isWinCell = winSet.has(`${r},${c}`);
-                  const isHovered = hoverCell?.r === r && hoverCell?.c === c;
-                  const forbiddenReason =
-                    !game.winnerId && game.turn === 1 && game.renju33 && cell === 0
-                      ? forbiddenMap.get(`${r},${c}`)
-                      : undefined;
-                  const forbidden = Boolean(forbiddenReason);
-
-                  return (
-                    <button
-                      key={`${r}-${c}`}
-                      type="button"
-                      disabled={!isMyTurn || cell !== 0}
-                      onMouseEnter={() => setHoverCell({ r, c })}
-                      onMouseLeave={() => setHoverCell(null)}
-                      onClick={() => handleCellClick(r, c)}
-                      title={forbiddenReason ? formatForbiddenMsg(forbiddenReason) : undefined}
-                      aria-label={`${COLS[c]}${15 - r}`}
-                      className="aspect-square w-full h-full overflow-hidden relative cursor-pointer disabled:cursor-default focus:outline-none p-0 m-0"
-                    >
-                      {/* Horizontal & Vertical Grid Lines */}
-                      <span
-                        className="absolute bg-[#5c3e14]/75 pointer-events-none"
-                        style={{
-                          height: '1px',
-                          left: c === 0 ? '50%' : 0,
-                          right: c === 14 ? '50%' : 0,
-                          top: '50%',
-                        }}
-                      />
-                      <span
-                        className="absolute bg-[#5c3e14]/75 pointer-events-none"
-                        style={{
-                          width: '1px',
-                          top: r === 0 ? '50%' : 0,
-                          bottom: r === 14 ? '50%' : 0,
-                          left: '50%',
-                        }}
-                      />
-
-                      {/* Star Point */}
-                      {cell === 0 && STAR_POINTS.has(`${r},${c}`) && !forbidden && (
-                        <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-0 w-1.5 h-1.5 rounded-full bg-[#4a3110] pointer-events-none" />
-                      )}
-
-                      {/* Forbidden Renju Marker (3-3 / 4-4 / Overline) */}
-                      {forbidden && (
-                        <span
-                          className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-20 font-bold leading-none select-none pointer-events-none transition-transform ${
-                            isHovered
-                              ? 'text-[12px] scale-110 opacity-100'
-                              : 'text-[10px] opacity-80'
-                          }`}
-                        >
-                          🚫
-                        </span>
-                      )}
-
-                      {/* Hover Stone Preview */}
-                      {cell === 0 && isMyTurn && isHovered && !forbidden && (
-                        <span
-                          className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-[76%] h-[76%] rounded-full opacity-45 pointer-events-none ${
-                            game.turn === 1 ? 'bg-zinc-950' : 'bg-zinc-50'
-                          }`}
-                        />
-                      )}
-
-                      {/* Placed Stone (strictly absolute circular overlay) */}
-                      {cell !== 0 && (
-                        <span
-                          className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-[76%] h-[76%] rounded-full shadow-md flex items-center justify-center pointer-events-none transition-transform ${
-                            cell === 1
-                              ? 'bg-gradient-to-br from-zinc-700 via-zinc-900 to-black border border-zinc-800'
-                              : 'bg-gradient-to-br from-white via-zinc-100 to-zinc-300 border border-zinc-400'
-                          } ${isWinCell ? 'ring-2 ring-amber-400 scale-105' : ''}`}
-                        >
-                          {isLast && (
-                            <span
-                              className={`w-2 h-2 rounded-full ${
-                                cell === 1
-                                  ? 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)]'
-                                  : 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.9)]'
-                              }`}
-                            />
-                          )}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </div>
-        </div>
+        <GomokuBoardGrid
+          board={game.board}
+          lastMove={game.lastMove}
+          winSet={winSet}
+          forbiddenMap={forbiddenMap}
+          isMyTurn={isMyTurn}
+          turn={game.turn}
+          onCellClick={handleCellClick}
+        />
       </div>
     </div>
   );

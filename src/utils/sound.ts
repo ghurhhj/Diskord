@@ -2,14 +2,23 @@ class SoundFX {
   private ctx: AudioContext | null = null;
   public muted: boolean = false;
   public notifMuted: boolean = false;
+  public notifMode: 'all' | 'mentions' | 'mute' = 'all';
 
   constructor() {
     try {
       this.muted = localStorage.getItem('crown_lounge_muted') === '1';
-      this.notifMuted = localStorage.getItem('crown_lounge_notif_muted') === '1';
+      const savedMode = localStorage.getItem('diskord_notif_mode_v1');
+      if (savedMode === 'all' || savedMode === 'mentions' || savedMode === 'mute') {
+        this.notifMode = savedMode;
+        this.notifMuted = savedMode === 'mute';
+      } else {
+        this.notifMuted = localStorage.getItem('crown_lounge_notif_muted') === '1';
+        this.notifMode = this.notifMuted ? 'mute' : 'all';
+      }
     } catch {
       this.muted = false;
       this.notifMuted = false;
+      this.notifMode = 'all';
     }
   }
 
@@ -24,8 +33,21 @@ class SoundFX {
 
   public setNotifMuted(val: boolean) {
     this.notifMuted = val;
+    this.notifMode = val ? 'mute' : 'all';
     try {
       localStorage.setItem('crown_lounge_notif_muted', val ? '1' : '0');
+      localStorage.setItem('diskord_notif_mode_v1', this.notifMode);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  public setNotifMode(mode: 'all' | 'mentions' | 'mute') {
+    this.notifMode = mode;
+    this.notifMuted = mode === 'mute';
+    try {
+      localStorage.setItem('diskord_notif_mode_v1', mode);
+      localStorage.setItem('crown_lounge_notif_muted', this.notifMuted ? '1' : '0');
     } catch {
       // Ignore storage errors
     }
