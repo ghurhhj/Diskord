@@ -493,6 +493,7 @@ export interface RoomClientState {
   hostId: string;
   players: Player[];
   messages: ChatMessage[];
+  deletedMessageIds?: string[];
   activeGame: ActiveGameState | null;
   createdAt: number;
   serverNow?: number;

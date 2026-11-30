@@ -12,7 +12,7 @@ import {
   pollRoom,
   sendLeaveBeacon,
 } from './services/api';
-import type { GameType, RoomClientState, RoomPublicSummary, UserProfile } from './types/game';
+import type { ChatMessage, GameType, RoomClientState, RoomPublicSummary, UserProfile } from './types/game';
 import { soundFX } from './utils/sound';
 import {
   doesMessageMentionUser,
@@ -41,11 +41,6 @@ import { FarmGame } from './components/games/FarmGame';
 const PROFILE_STORAGE_KEY = 'crown_lounge_profile_v1';
 const ROOM_SESSION_KEY = 'diskord_current_room_v1';
 const BASE_TITLE = 'Diskord — 실시간 소셜 게임 라운지';
-const DISKORD_NOTIF_ICON =
-  'data:image/svg+xml,' +
-  encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#18191f"/><path d="M16 44h32v4H16zm2-6l-4-16 11 8 7-12 7 12 11-8-4 16z" fill="#f59e0b"/></svg>'
-  );
 
 function loadSavedProfile(): UserProfile | null {
   try {
@@ -141,6 +136,8 @@ export default function App() {
   const inGameTabRef = useRef<'chat' | 'members'>('chat');
   const mobileRightRef = useRef(false);
   const seenMsgIdsRef = useRef<Set<string>>(new Set());
+  const messageStoreRef = useRef<Map<string, Map<string, ChatMessage>>>(new Map());
+  const deletedIdsRef = useRef<Set<string>>(new Set());
   const roomsBaselineDoneRef = useRef(false);
   const joinedRoomIdRef = useRef<string | null>(currentRoom?.id ?? null);
   const slideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -163,65 +160,107 @@ export default function App() {
   inGameTabRef.current = inGameRightTab;
   mobileRightRef.current = mobileRightOpen;
 
-  const applyRoomState = useCallback((nextRoom: RoomClientState | null) => {
-    const prevRoom = roomRef.current;
-    roomRef.current = nextRoom;
-
-    if (!nextRoom) {
-      activeRoomFingerprintRef.current = '';
-      setCurrentRoom(null);
-      return;
+  const mergeRoomMessagesMonotonically = useCallback((nextRoom: RoomClientState): RoomClientState => {
+    if (Array.isArray(nextRoom.deletedMessageIds)) {
+      for (const delId of nextRoom.deletedMessageIds) {
+        if (delId) deletedIdsRef.current.add(delId);
+      }
     }
-
-    const gType = nextRoom.activeGame?.type ?? '';
-    const isIsolatedCanvasGame = gType === 'pico' || gType === 'farm';
-
-    const playersFp = nextRoom.players
-      .map((p) => `${p.id}:${p.nickname}:${p.isReady ? 1 : 0}:${p.isBot ? 1 : 0}`)
-      .join(',');
-    const msgsFp = nextRoom.messages
-      .slice(-15)
-      .map(
-        (m) =>
-          `${m.id}:${Object.values(m.reactions).reduce((acc, arr) => acc + arr.length, 0)}:${
-            m.poll ? m.poll.options.map((o) => o.voterIds.length).join('.') : ''
-          }`
-      )
-      .join(',');
-    const gamePhaseFp =
-      nextRoom.activeGame && 'phase' in nextRoom.activeGame
-        ? String((nextRoom.activeGame as { phase?: string }).phase ?? '')
-        : '';
-    const structuralFp = `${nextRoom.id}|${nextRoom.hostId}|${nextRoom.name}|${playersFp}|${nextRoom.messages.length}:${msgsFp}|${gType}:${gamePhaseFp}`;
-
-    const nowMs = Date.now();
-    const structureChanged = structuralFp !== activeRoomFingerprintRef.current;
-    if (structureChanged || nowMs - lastSessionSaveAtRef.current >= 900) {
-      lastSessionSaveAtRef.current = nowMs;
-      saveRoomSnapshotToSession(nextRoom);
+    let roomMap = messageStoreRef.current.get(nextRoom.id);
+    if (!roomMap) {
+      roomMap = new Map<string, ChatMessage>();
+      messageStoreRef.current.set(nextRoom.id, roomMap);
     }
-
-    if (
-      isIsolatedCanvasGame &&
-      prevRoom?.id === nextRoom.id &&
-      prevRoom?.activeGame?.type === gType &&
-      !structureChanged
-    ) {
-      // Skip React re-render during active 60fps 2D canvas gameplay; rAF + 4Hz HUD read roomRef.current
-      return;
+    for (const delId of deletedIdsRef.current) {
+      roomMap.delete(delId);
     }
-
-    activeRoomFingerprintRef.current = structuralFp;
-    setCurrentRoom(nextRoom);
+    for (const m of nextRoom.messages ?? []) {
+      if (!m?.id || deletedIdsRef.current.has(m.id)) continue;
+      roomMap.set(m.id, m);
+    }
+    const merged = Array.from(roomMap.values())
+      .sort((a, b) => a.timestamp - b.timestamp || a.id.localeCompare(b.id))
+      .slice(-150);
+    if (roomMap.size > 150) {
+      const keepIds = new Set(merged.map((m) => m.id));
+      for (const id of roomMap.keys()) {
+        if (!keepIds.has(id)) roomMap.delete(id);
+      }
+    }
+    return {
+      ...nextRoom,
+      messages: merged,
+      deletedMessageIds: Array.from(deletedIdsRef.current).slice(-150),
+    };
   }, []);
+
+  const applyRoomState = useCallback(
+    (rawNextRoom: RoomClientState | null) => {
+      const prevRoom = roomRef.current;
+
+      if (!rawNextRoom) {
+        roomRef.current = null;
+        activeRoomFingerprintRef.current = '';
+        setCurrentRoom(null);
+        return;
+      }
+
+      const nextRoom = mergeRoomMessagesMonotonically(rawNextRoom);
+      roomRef.current = nextRoom;
+
+      const gType = nextRoom.activeGame?.type ?? '';
+      const isIsolatedCanvasGame = gType === 'pico' || gType === 'farm';
+
+      const playersFp = nextRoom.players
+        .map((p) => `${p.id}:${p.nickname}:${p.isReady ? 1 : 0}:${p.isBot ? 1 : 0}`)
+        .join(',');
+      const msgsFp = nextRoom.messages
+        .slice(-15)
+        .map(
+          (m) =>
+            `${m.id}:${Object.values(m.reactions).reduce((acc, arr) => acc + arr.length, 0)}:${
+              m.poll ? m.poll.options.map((o) => o.voterIds.length).join('.') : ''
+            }`
+        )
+        .join(',');
+      const gamePhaseFp =
+        nextRoom.activeGame && 'phase' in nextRoom.activeGame
+          ? String((nextRoom.activeGame as { phase?: string }).phase ?? '')
+          : '';
+      const structuralFp = `${nextRoom.id}|${nextRoom.hostId}|${nextRoom.name}|${playersFp}|${nextRoom.messages.length}:${msgsFp}|${gType}:${gamePhaseFp}`;
+
+      const nowMs = Date.now();
+      const structureChanged = structuralFp !== activeRoomFingerprintRef.current;
+      if (structureChanged || nowMs - lastSessionSaveAtRef.current >= 900) {
+        lastSessionSaveAtRef.current = nowMs;
+        saveRoomSnapshotToSession(nextRoom);
+      }
+
+      if (
+        isIsolatedCanvasGame &&
+        prevRoom?.id === nextRoom.id &&
+        prevRoom?.activeGame?.type === gType &&
+        !structureChanged
+      ) {
+        // Skip React re-render during active 60fps 2D canvas gameplay; rAF + 4Hz HUD read roomRef.current
+        return;
+      }
+
+      activeRoomFingerprintRef.current = structuralFp;
+      setCurrentRoom(nextRoom);
+    },
+    [mergeRoomMessagesMonotonically]
+  );
 
   // Re-hydrate & sync saved sessionStorage room on initial mount (after page refresh or cold start)
   useEffect(() => {
     const me = profileRef.current;
     const saved = roomRef.current;
     if (!me?.id || !saved?.id) return;
-    processActiveRoomMessagesRef.current(saved, true);
-    apiSyncRoom(saved, me)
+    const seeded = mergeRoomMessagesMonotonically(saved);
+    roomRef.current = seeded;
+    processActiveRoomMessagesRef.current(seeded, true);
+    apiSyncRoom(seeded, me)
       .then((synced) => {
         if (synced && roomRef.current?.id === synced.id) {
           processActiveRoomMessagesRef.current(synced, false);
@@ -236,7 +275,7 @@ export default function App() {
           showToastRef.current(err.message || '방장에 의해 퇴장되었습니다.');
         }
       });
-  }, [applyRoomState]);
+  }, [applyRoomState, mergeRoomMessagesMonotonically]);
 
   useEffect(() => {
     soundFX.setNotifMode(notifMode);
@@ -315,68 +354,14 @@ export default function App() {
         setSlideToast((prev) => (prev?.id === item.id ? null : prev));
       }, 4500);
 
-      const isHidden = typeof document !== 'undefined' && document.hidden;
       const unfocused =
         typeof document !== 'undefined' && (document.hidden || !document.hasFocus());
       if (unfocused) {
         setTabUnreadCount((n) => n + 1);
       }
-
-      if (
-        isHidden &&
-        typeof window !== 'undefined' &&
-        'Notification' in window &&
-        Notification.permission === 'granted' &&
-        !soundFX.notifMuted
-      ) {
-        try {
-          const desktopNotif = new Notification(`${item.senderName} · #${item.roomName}`, {
-            body: item.content,
-            icon: DISKORD_NOTIF_ICON,
-            tag: `diskord-${item.roomId}-${item.id}`,
-          });
-          desktopNotif.onclick = () => {
-            try {
-              window.focus();
-              desktopNotif.close();
-            } catch {
-              // Ignore focus/close errors
-            }
-            onClickNotificationRef.current(item);
-          };
-        } catch {
-          // Ignore browsers that block Notification construction
-        }
-      }
     },
     []
   );
-
-  // Politely request browser Notification permission on first user interaction
-  useEffect(() => {
-    if (typeof window === 'undefined' || !('Notification' in window)) return;
-    if (Notification.permission !== 'default') return;
-    let requested = false;
-    const requestOnce = () => {
-      if (requested) return;
-      requested = true;
-      window.removeEventListener('pointerdown', requestOnce);
-      window.removeEventListener('keydown', requestOnce);
-      try {
-        if (Notification.permission === 'default') {
-          Notification.requestPermission().catch(() => {});
-        }
-      } catch {
-        // Ignore permission request errors
-      }
-    };
-    window.addEventListener('pointerdown', requestOnce, { once: true });
-    window.addEventListener('keydown', requestOnce, { once: true });
-    return () => {
-      window.removeEventListener('pointerdown', requestOnce);
-      window.removeEventListener('keydown', requestOnce);
-    };
-  }, []);
 
   // Track browser tab/window focus, update document.title, and immediately re-sync on return
   useEffect(() => {
@@ -889,6 +874,7 @@ export default function App() {
   const handleLeaveRoom = async () => {
     if (!currentRoom || !profile) return;
     const oldId = currentRoom.id;
+    messageStoreRef.current.delete(oldId);
     clearRoomSnapshotFromSession();
     applyRoomState(null);
     joinedRoomIdRef.current = null;
@@ -930,6 +916,10 @@ export default function App() {
           profile: me,
           roomSnapshot: snapshot,
         });
+        if (action === 'deleteMessage' && typeof extra.messageId === 'string' && extra.messageId) {
+          deletedIdsRef.current.add(extra.messageId);
+          messageStoreRef.current.get(snapshot.id)?.delete(extra.messageId);
+        }
         processActiveRoomMessages(updated, false);
         applyRoomState(updated);
       } catch (err: any) {
@@ -1375,7 +1365,7 @@ export default function App() {
                 </button>
 
                 {notifMenuOpen && (
-                  <div className="absolute right-0 top-11 z-40 w-60 rounded-xl bg-[#1e1f22] border border-white/12 shadow-2xl p-1.5 space-y-1">
+                  <div className="absolute right-0 top-11 z-40 w-64 rounded-xl bg-[#1e1f22] border border-white/12 shadow-2xl p-1.5 space-y-1">
                     <div className="px-2.5 py-1 text-[11px] font-semibold text-zinc-400">
                       알림 설정
                     </div>

@@ -499,6 +499,7 @@ export interface RoomClientState {
   hostId: string;
   players: Player[];
   messages: ChatMessage[];
+  deletedMessageIds?: string[];
   activeGame: ActiveGameState | null;
   createdAt: number;
   serverNow?: number;
@@ -3437,13 +3438,14 @@ interface InternalRoom {
   picoExtras?: InternalPicoExtras;
   farmExtras?: InternalFarmExtras;
   kickedIds?: string[];
+  deletedMessageIds?: string[];
   createdAt: number;
 }
 
 const SNAPSHOT_PATH = '/tmp/diskord_rooms.json';
 const HEARTBEAT_TIMEOUT_MS = 600_000;
 const ROOM_CREATION_GRACE_MS = 30_000;
-const MAX_CHAT_MESSAGES = 100;
+const MAX_CHAT_MESSAGES = 150;
 
 const BOT_PROFILES: Array<{ nickname: string; avatarColor: string; avatarEmoji: string }> = [
   { nickname: '테스트봇 A', avatarColor: '#6366f1', avatarEmoji: '🤖' },
@@ -3551,6 +3553,55 @@ function pushMessage(room: InternalRoom, msg: Omit<ChatMessage, 'id' | 'timestam
   if (room.messages.length > MAX_CHAT_MESSAGES) {
     room.messages = room.messages.slice(-MAX_CHAT_MESSAGES);
   }
+}
+
+function mergeRoomMessages(
+  room: InternalRoom,
+  incomingMessages?: ChatMessage[],
+  incomingDeletedIds?: string[]
+) {
+  const deletedSet = new Set<string>(room.deletedMessageIds ?? []);
+  if (Array.isArray(incomingDeletedIds)) {
+    for (const delId of incomingDeletedIds) {
+      if (typeof delId === 'string' && delId) deletedSet.add(delId);
+    }
+  }
+  if (deletedSet.size > 0) {
+    room.deletedMessageIds = Array.from(deletedSet).slice(-MAX_CHAT_MESSAGES);
+  }
+
+  const byId = new Map<string, ChatMessage>();
+  for (const m of room.messages) {
+    if (!m?.id || deletedSet.has(m.id)) continue;
+    byId.set(m.id, m);
+  }
+
+  if (Array.isArray(incomingMessages)) {
+    for (const m of incomingMessages) {
+      if (!m || typeof m.id !== 'string' || !m.id || deletedSet.has(m.id)) continue;
+      if (!byId.has(m.id)) {
+        byId.set(m.id, {
+          id: m.id,
+          type:
+            m.type === 'system' || m.type === 'poll' || m.type === 'guess_correct'
+              ? m.type
+              : 'chat',
+          senderId: String(m.senderId ?? ''),
+          senderName: String(m.senderName ?? '플레이어').slice(0, 32),
+          avatarColor: m.avatarColor,
+          avatarEmoji: m.avatarEmoji,
+          content: String(m.content ?? '').slice(0, 1000),
+          timestamp: typeof m.timestamp === 'number' && Number.isFinite(m.timestamp) ? m.timestamp : Date.now(),
+          reactions: m.reactions && typeof m.reactions === 'object' ? m.reactions : {},
+          poll: m.poll,
+        });
+      }
+    }
+  }
+
+  room.messages = Array.from(byId.values())
+    .sort((a, b) => a.timestamp - b.timestamp || a.id.localeCompare(b.id))
+    .slice(-MAX_CHAT_MESSAGES);
 }
 
 // No pre-seeded starter bot rooms; public room list strictly contains rooms created by real human players.
@@ -6362,6 +6413,7 @@ function sanitizeRoomForPlayer(room: InternalRoom, requesterId: string): RoomCli
     hostId: room.hostId,
     players: room.players,
     messages: room.messages,
+    deletedMessageIds: room.deletedMessageIds,
     activeGame: sanitizedGame,
     createdAt: room.createdAt,
     serverNow: Date.now(),
@@ -6626,8 +6678,19 @@ function syncRoomSnapshot(
   snapshot: RoomClientState,
   syncPlayerId: string,
   profile?: UserProfile,
-  now = Date.now()
+  now = Date.now(),
+  extraMessages?: ChatMessage[],
+  extraDeletedIds?: string[]
 ): { ok: true; room: RoomClientState } | { ok: false; error: string; status: number; kicked?: boolean } {
+  const incomingMsgs = [
+    ...(Array.isArray(snapshot.messages) ? snapshot.messages : []),
+    ...(Array.isArray(extraMessages) ? extraMessages : []),
+  ];
+  const incomingDelIds = [
+    ...(Array.isArray(snapshot.deletedMessageIds) ? snapshot.deletedMessageIds : []),
+    ...(Array.isArray(extraDeletedIds) ? extraDeletedIds : []),
+  ];
+
   const existing = store.get(snapshot.id);
   if (existing) {
     if (syncPlayerId && existing.kickedIds?.includes(syncPlayerId)) {
@@ -6649,6 +6712,7 @@ function syncRoomSnapshot(
         score: 0,
       });
     }
+    mergeRoomMessages(existing, incomingMsgs, incomingDelIds);
     tickRoomGame(existing, now);
     persistSnapshot(true);
     return { ok: true, room: sanitizeRoomForPlayer(existing, syncPlayerId) };
@@ -6695,12 +6759,12 @@ function syncRoomSnapshot(
     maxPlayers: Math.max(2, Math.min(12, Number(snapshot.maxPlayers) || 8)),
     hostId: String(snapshot.hostId || syncPlayerId || rebuiltPlayers[0]?.id || ''),
     players: rebuiltPlayers,
-    messages: Array.isArray(snapshot.messages)
-      ? snapshot.messages.slice(-MAX_CHAT_MESSAGES)
-      : [],
+    messages: [],
+    deletedMessageIds: [],
     activeGame: snapshot.activeGame ?? null,
     createdAt: typeof snapshot.createdAt === 'number' ? snapshot.createdAt : now,
   };
+  mergeRoomMessages(rebuilt, incomingMsgs, incomingDelIds);
 
   if (rebuilt.activeGame?.type === 'wordchain') {
     const wc = rebuilt.activeGame;
@@ -6752,7 +6816,15 @@ export async function performRoomAction(
     if (!snapshot || !snapshot.id) {
       return { ok: false, error: '동기화할 방 정보가 없습니다.', status: 400 };
     }
-    return syncRoomSnapshot(store, snapshot, syncPlayerId, body.profile, now);
+    return syncRoomSnapshot(
+      store,
+      snapshot,
+      syncPlayerId,
+      body.profile,
+      now,
+      body.recentMessages,
+      body.deletedMessageIds
+    );
   }
 
   if (action === 'heartbeat') {
@@ -6776,7 +6848,9 @@ export async function performRoomAction(
         body.roomSnapshot as RoomClientState,
         hbPlayerId,
         body.profile,
-        now
+        now,
+        body.recentMessages,
+        body.deletedMessageIds
       );
     }
     if (!hbRoom) {
@@ -6804,6 +6878,18 @@ export async function performRoomAction(
       hbPlayer.lastSeen = now;
     }
 
+    const hbIncomingMsgs = [
+      ...(Array.isArray(body.roomSnapshot?.messages) ? body.roomSnapshot.messages : []),
+      ...(Array.isArray(body.recentMessages) ? body.recentMessages : []),
+    ];
+    const hbIncomingDel = [
+      ...(Array.isArray(body.roomSnapshot?.deletedMessageIds) ? body.roomSnapshot.deletedMessageIds : []),
+      ...(Array.isArray(body.deletedMessageIds) ? body.deletedMessageIds : []),
+    ];
+    if (hbIncomingMsgs.length > 0 || hbIncomingDel.length > 0) {
+      mergeRoomMessages(hbRoom, hbIncomingMsgs, hbIncomingDel);
+    }
+
     const humanCount = pruneInactivePlayers(hbRoom, now);
     if (humanCount === 0 && now - (hbRoom.createdAt ?? 0) >= ROOM_CREATION_GRACE_MS) {
       store.delete(hbRoom.id);
@@ -6821,6 +6907,12 @@ export async function performRoomAction(
   if (!room && body.roomSnapshot?.id === roomId) {
     syncRoomSnapshot(store, body.roomSnapshot as RoomClientState, playerId, body.profile, now);
     room = store.get(roomId);
+  } else if (room && body.roomSnapshot?.id === roomId) {
+    mergeRoomMessages(
+      room,
+      Array.isArray(body.roomSnapshot.messages) ? body.roomSnapshot.messages : undefined,
+      Array.isArray(body.roomSnapshot.deletedMessageIds) ? body.roomSnapshot.deletedMessageIds : undefined
+    );
   }
   if (!room) return { ok: false, error: '방을 찾을 수 없습니다.', status: 404 };
 
@@ -6876,6 +6968,13 @@ export async function performRoomAction(
     }
     if (msg.senderId !== playerId && room.hostId !== playerId) {
       return { ok: false, error: '메시지를 삭제할 권한이 없습니다.', status: 403 };
+    }
+    room.deletedMessageIds = room.deletedMessageIds ?? [];
+    if (!room.deletedMessageIds.includes(msgId)) {
+      room.deletedMessageIds.push(msgId);
+      if (room.deletedMessageIds.length > MAX_CHAT_MESSAGES) {
+        room.deletedMessageIds = room.deletedMessageIds.slice(-MAX_CHAT_MESSAGES);
+      }
     }
     room.messages = room.messages.filter((m) => m.id !== msgId);
     persistSnapshot(true);
