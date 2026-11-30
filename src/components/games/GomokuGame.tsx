@@ -192,7 +192,6 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
   const myStone: 1 | 2 | null =
     myId === game.blackId ? 1 : myId === game.whiteId ? 2 : null;
   const isMyTurn = !game.winnerId && myStone === game.turn;
-  const secondsLeft = Math.max(0, Math.ceil((game.turnDeadline - now) / 1000));
   const matchKey = game.startedAt ?? 0;
   const withinStartWindow = game.startedAt ? now - game.startedAt < 10_000 : game.moveCount <= 1;
   const showColorBanner =
@@ -297,7 +296,7 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
             </button>
           )}
           <span className="font-mono-tabular text-xs px-2.5 py-1 rounded-lg bg-[#111216] border border-white/8 text-zinc-200">
-            {game.winnerId ? '종료' : `${secondsLeft}s`}
+            {game.winnerId ? '종료' : '♾️ 시간 무제한'}
           </span>
           {isHost && (
             <button

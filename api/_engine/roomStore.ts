@@ -381,7 +381,6 @@ function initGomoku(
     renju33: options?.renju33 ?? true,
     lastMove: null,
     moveCount: 0,
-    turnDeadline: now + 30_000,
     winnerId: null,
     winReason: null,
     winLine: null,
@@ -856,7 +855,6 @@ function applyGomokuMoveInternal(
 
   g.turn = g.turn === 1 ? 2 : 1;
   const now = Date.now();
-  g.turnDeadline = now + 30_000;
   const nextId = g.turn === 1 ? g.blackId : g.whiteId;
   const nextPlayer = room.players.find((p) => p.id === nextId);
   g.nextBotMoveAt = nextPlayer?.isBot ? now + 650 : undefined;
@@ -1356,11 +1354,6 @@ function tickRoomGame(room: InternalRoom, now: number) {
     if (currentPlayer?.isBot && g.nextBotMoveAt && now >= g.nextBotMoveAt) {
       const mv = pickBestGomokuBotMove(g.board, g.turn, g.renju33);
       applyGomokuMoveInternal(room, g, currentId, mv.r, mv.c);
-    } else if (now >= g.turnDeadline) {
-      const oppId = g.turn === 1 ? g.whiteId : g.blackId;
-      const oppName = room.players.find((p) => p.id === oppId)?.nickname ?? '상대';
-      g.winnerId = oppId;
-      g.winReason = `시간 초과! ${oppName}님 승리`;
     }
   } else if (g.type === 'chess') {
     if (g.winnerId) return;

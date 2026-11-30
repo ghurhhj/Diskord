@@ -64,6 +64,8 @@ export type GomokuStone = 0 | 1 | 2; // 0 empty, 1 black, 2 white
 
 export interface GomokuState {
   id?: string;
+  stateVersion?: number;
+  updatedAt?: number;
   type: 'gomoku';
   board: GomokuStone[][]; // 15x15
   blackId: string;
@@ -72,7 +74,7 @@ export interface GomokuState {
   renju33: boolean;
   lastMove: { r: number; c: number } | null;
   moveCount: number;
-  turnDeadline: number;
+  turnDeadline?: number;
   winnerId: string | null; // null while playing, 'draw' or playerId
   winReason: string | null;
   winLine: Array<{ r: number; c: number }> | null;
@@ -108,6 +110,8 @@ export interface ChessMoveRecord {
 
 export interface ChessState {
   id?: string;
+  stateVersion?: number;
+  updatedAt?: number;
   type: 'chess';
   board: (ChessPiece | null)[][]; // 8x8, row 0 is rank 8 (Black back rank)
   whiteId: string;
@@ -149,6 +153,8 @@ export interface WordChainEntry {
 
 export interface WordChainState {
   id?: string;
+  stateVersion?: number;
+  updatedAt?: number;
   type: 'wordchain';
   round: number;
   maxRounds: number;
@@ -191,6 +197,8 @@ export interface LiarExplanation {
 
 export interface LiarState {
   id?: string;
+  stateVersion?: number;
+  updatedAt?: number;
   type: 'liar';
   currentRound: number;
   totalRounds: number;
@@ -227,6 +235,8 @@ export interface MafiaPlayerState {
 
 export interface MafiaState {
   id?: string;
+  stateVersion?: number;
+  updatedAt?: number;
   type: 'mafia';
   dayNumber: number;
   phase: MafiaPhase;
@@ -293,6 +303,8 @@ export interface GarticPlayerTask {
 
 export interface CatchMindState {
   id?: string;
+  stateVersion?: number;
+  updatedAt?: number;
   type: 'catchmind';
   phase: GarticPhase;
   step: number; // 0 .. totalSteps - 1
@@ -311,6 +323,8 @@ export type BombPromptKind = 'prefix' | 'chosung' | 'math';
 
 export interface BombState {
   id?: string;
+  stateVersion?: number;
+  updatedAt?: number;
   type: 'bomb';
   round: number;
   holderId: string;
@@ -364,6 +378,8 @@ export interface PicoEnemyState {
 
 export interface PicoState {
   id?: string;
+  stateVersion?: number;
+  updatedAt?: number;
   type: 'pico';
   stage: number;
   totalStages: number;
@@ -441,6 +457,8 @@ export interface FarmPlayerState {
 
 export interface FarmState {
   id?: string;
+  stateVersion?: number;
+  updatedAt?: number;
   type: 'farm';
   gold: number;
   totalHarvested: number;
@@ -3650,22 +3668,87 @@ function mergeClosedGameIds(room: InternalRoom, incomingClosedIds?: string[]) {
   }
 }
 
-function adoptActiveGameIfMissing(
+function getGameStateVersion(g: ActiveGameState | null | undefined): number {
+  if (!g) return 0;
+  if (typeof g.stateVersion === 'number' && Number.isFinite(g.stateVersion)) {
+    return g.stateVersion;
+  }
+  if ('moveCount' in g && typeof g.moveCount === 'number') return g.moveCount + 1;
+  if ('history' in g && Array.isArray(g.history)) return g.history.length + 1;
+  if ('tickSeq' in g && typeof g.tickSeq === 'number') return g.tickSeq + 1;
+  return 1;
+}
+
+function bumpGameStateVersion(room: InternalRoom, now = Date.now()) {
+  if (!room.activeGame) return;
+  room.activeGame.stateVersion = getGameStateVersion(room.activeGame) + 1;
+  room.activeGame.updatedAt = now;
+}
+
+function mergeServerActiveGame(
   room: InternalRoom,
   incomingGame?: ActiveGameState | null,
   now = Date.now()
 ) {
-  if (room.activeGame || !incomingGame || !incomingGame.type) return;
+  if (!incomingGame || !incomingGame.type) return;
   const gid = getGameSessionId(incomingGame);
   if (gid && room.closedGameIds?.includes(gid)) return;
 
-  const adopted: ActiveGameState = {
+  const current = room.activeGame;
+  if (current) {
+    const curId = getGameSessionId(current);
+    if (gid && curId && gid !== curId) {
+      const curClosed = Boolean(room.closedGameIds?.includes(curId));
+      const newerSession = (incomingGame.updatedAt ?? 0) > (current.updatedAt ?? 0) + 100;
+      if (!curClosed && !newerSession) return;
+    } else {
+      const curVer = getGameStateVersion(current);
+      const incVer = getGameStateVersion(incomingGame);
+      if (incVer <= curVer) return;
+    }
+  }
+
+  let adopted: ActiveGameState = {
     ...incomingGame,
     id: incomingGame.id ?? gid ?? createGameSessionId(incomingGame.type),
+    stateVersion: getGameStateVersion(incomingGame),
+    updatedAt: incomingGame.updatedAt ?? now,
   };
 
+  if (adopted.type === 'liar' && current?.type === 'liar') {
+    adopted = {
+      ...adopted,
+      secretWord: adopted.secretWord ?? current.secretWord,
+      liarId: adopted.liarId ?? current.liarId,
+    };
+  }
+
+  if (adopted.type === 'mafia' && current?.type === 'mafia') {
+    const mergedPlayers = { ...adopted.players };
+    for (const [pid, mp] of Object.entries(current.players)) {
+      if (mergedPlayers[pid] && !mergedPlayers[pid].role && mp.role) {
+        mergedPlayers[pid] = { ...mergedPlayers[pid], role: mp.role };
+      }
+    }
+    adopted = {
+      ...adopted,
+      players: mergedPlayers,
+      nightActions:
+        adopted.phase === 'NIGHT' &&
+        current.phase === 'NIGHT' &&
+        !adopted.nightActions?.mafiaTarget &&
+        !adopted.nightActions?.doctorTarget &&
+        !adopted.nightActions?.policeTarget
+          ? current.nightActions
+          : adopted.nightActions,
+    };
+  }
+
   if (adopted.type === 'bomb' && adopted.phase === 'ACTIVE' && !adopted.fuseEndsAt) {
-    adopted.fuseEndsAt = now + 15_000;
+    adopted.fuseEndsAt =
+      current?.type === 'bomb' && current.round === adopted.round && current.fuseEndsAt
+        ? current.fuseEndsAt
+        : now + 15_000;
     if (!room.bombExtras) {
       const prompt = generateBombPrompt();
       room.bombExtras = {
@@ -3854,6 +3937,8 @@ function initGomoku(
 
   const state: GomokuState = {
     id: createGameSessionId('gomoku'),
+    stateVersion: 1,
+    updatedAt: now,
     type: 'gomoku',
     board: createEmptyGomokuBoard(),
     blackId,
@@ -3862,7 +3947,6 @@ function initGomoku(
     renju33: options?.renju33 ?? true,
     lastMove: null,
     moveCount: 0,
-    turnDeadline: now + 30_000,
     winnerId: null,
     winReason: null,
     winLine: null,
@@ -3926,6 +4010,8 @@ function initChess(
 
   const state: ChessState = {
     id: createGameSessionId('chess'),
+    stateVersion: 1,
+    updatedAt: now,
     type: 'chess',
     board: initialBoard,
     whiteId,
@@ -3975,6 +4061,8 @@ function initWordChain(
 
   const state: WordChainState = {
     id: createGameSessionId('wordchain'),
+    stateVersion: 1,
+    updatedAt: now,
     type: 'wordchain',
     round: 1,
     maxRounds,
@@ -4021,6 +4109,8 @@ function initLiar(room: InternalRoom, options?: { totalRounds?: number }) {
 
   const state: LiarState = {
     id: createGameSessionId('liar'),
+    stateVersion: 1,
+    updatedAt: now,
     type: 'liar',
     currentRound: 1,
     totalRounds,
@@ -4073,6 +4163,8 @@ function initMafia(room: InternalRoom) {
   // Start from Day 1 Morning (60s) right after the 3.5s Role Roulette reveal
   const state: MafiaState = {
     id: createGameSessionId('mafia'),
+    stateVersion: 1,
+    updatedAt: now,
     type: 'mafia',
     dayNumber: 1,
     phase: 'DAY',
@@ -4220,6 +4312,8 @@ function advanceGarticStep(room: InternalRoom, g: CatchMindState, now: number) {
           : `🔍 ${g.step + 1}/${g.totalSteps}단계: 받은 그림을 보고 무슨 문장인지 추측해보세요! (30초)`,
     });
   }
+  g.stateVersion = getGameStateVersion(g) + 1;
+  g.updatedAt = now;
 }
 
 function initCatchMind(room: InternalRoom) {
@@ -4238,6 +4332,8 @@ function initCatchMind(room: InternalRoom) {
 
   const state: CatchMindState = {
     id: createGameSessionId('catchmind'),
+    stateVersion: 1,
+    updatedAt: now,
     type: 'catchmind',
     phase: 'PROMPT',
     step: 0,
@@ -4267,6 +4363,8 @@ function initBomb(room: InternalRoom) {
 
   const state: BombState = {
     id: createGameSessionId('bomb'),
+    stateVersion: 1,
+    updatedAt: now,
     type: 'bomb',
     round: 1,
     holderId: firstHolder,
@@ -4528,6 +4626,8 @@ function startPicoStage(room: InternalRoom, g: PicoState, stageNum: number, now:
   g.keyPickedUpBy = null;
   g.doorUnlocked = false;
   g.tickSeq += 1;
+  g.stateVersion = getGameStateVersion(g) + 1;
+  g.updatedAt = now;
 
   room.picoExtras = {
     lastTickAt: now,
@@ -4540,6 +4640,8 @@ function initPico(room: InternalRoom, initialStage = 1) {
   const now = Date.now();
   const state: PicoState = {
     id: createGameSessionId('pico'),
+    stateVersion: 0,
+    updatedAt: now,
     type: 'pico',
     stage: initialStage,
     totalStages: 10,
@@ -4774,6 +4876,8 @@ function tickPicoGame(room: InternalRoom, g: PicoState, now: number) {
   }
 
   g.tickSeq += 1;
+  g.stateVersion = getGameStateVersion(g) + 1;
+  g.updatedAt = now;
 }
 
 /* ==================== 11. CO-OP FARM SERVER ENGINE (EXPANDED) ==================== */
@@ -4928,6 +5032,8 @@ function initFarm(room: InternalRoom) {
 
   const state: FarmState = {
     id: createGameSessionId('farm'),
+    stateVersion: 1,
+    updatedAt: now,
     type: 'farm',
     gold: 0,
     totalHarvested: 0,
@@ -5394,6 +5500,8 @@ function tickFarmGame(room: InternalRoom, g: FarmState, now: number) {
   });
 
   g.tickSeq += 1;
+  g.stateVersion = getGameStateVersion(g) + 1;
+  g.updatedAt = now;
 }
 
 /* ==================== GAME TICK / BOT AI ADVANCEMENT ==================== */
@@ -5419,9 +5527,12 @@ function applyGomokuMoveInternal(
     if (forbidden === 'overline') return { ok: false, error: '렌주 룰 장목(6목 이상) 금수 자리입니다.' };
   }
 
+  const now = Date.now();
   g.board[r][c] = g.turn;
   g.lastMove = { r, c };
   g.moveCount += 1;
+  g.stateVersion = getGameStateVersion(g) + 1;
+  g.updatedAt = now;
 
   const winLine = checkGomokuWin(g.board, r, c, g.turn, g.renju33);
   if (winLine) {
@@ -5447,8 +5558,6 @@ function applyGomokuMoveInternal(
   }
 
   g.turn = g.turn === 1 ? 2 : 1;
-  const now = Date.now();
-  g.turnDeadline = now + 30_000;
   const nextId = g.turn === 1 ? g.blackId : g.whiteId;
   const nextPlayer = room.players.find((p) => p.id === nextId);
   g.nextBotMoveAt = nextPlayer?.isBot ? now + 650 : undefined;
@@ -5548,6 +5657,8 @@ function submitWordChainInternal(
   w.timeoutExample = null;
   w.nextBotMoveAt = nextPlayer?.isBot ? now + 1300 + Math.random() * 1100 : undefined;
   extras.botWillFail = w.streak >= 6 && Math.random() < 0.16;
+  w.stateVersion = getGameStateVersion(w) + 1;
+  w.updatedAt = now;
   return { ok: true };
 }
 
@@ -5565,6 +5676,8 @@ function advanceLiarExplain(room: InternalRoom, l: LiarState, now: number) {
     l.currentSpeakerIdx += 1;
     l.phaseEndsAt = now + 22_000;
   }
+  l.stateVersion = getGameStateVersion(l) + 1;
+  l.updatedAt = now;
 }
 
 function buildLiarNoCatchReason(room: InternalRoom, l: LiarState): string {
@@ -5622,6 +5735,8 @@ function finalizeLiarRound(
     l.phase = 'ENDED';
     l.phaseEndsAt = now;
   }
+  l.stateVersion = getGameStateVersion(l) + 1;
+  l.updatedAt = now;
 }
 
 function startNextLiarRound(room: InternalRoom, l: LiarState, now: number) {
@@ -5668,6 +5783,8 @@ function startNextLiarRound(room: InternalRoom, l: LiarState, now: number) {
   l.winReason = null;
 
   room.liarExtras = { botDebated: {}, usedWords };
+  l.stateVersion = getGameStateVersion(l) + 1;
+  l.updatedAt = now;
 
   pushMessage(room, {
     type: 'system',
@@ -5681,6 +5798,8 @@ function advanceLiarVoteResult(room: InternalRoom, l: LiarState, now: number) {
   if (l.liarCaught) {
     l.phase = 'LIAR_GUESS';
     l.phaseEndsAt = now + 20_000;
+    l.stateVersion = getGameStateVersion(l) + 1;
+    l.updatedAt = now;
     const accusedName = room.players.find((p) => p.id === l.accusedId)?.nickname ?? '라이어';
     pushMessage(room, {
       type: 'system',
@@ -5740,6 +5859,8 @@ function resolveLiarVote(room: InternalRoom, l: LiarState, now: number) {
   // Reveal per-player vote counts clearly before moving to Liar's guess / round end
   l.phase = 'VOTE_RESULT';
   l.phaseEndsAt = now + 4_000;
+  l.stateVersion = getGameStateVersion(l) + 1;
+  l.updatedAt = now;
 }
 
 function resolveLiarGuess(room: InternalRoom, l: LiarState, guessRaw: string) {
@@ -5778,6 +5899,8 @@ function checkMafiaWin(room: InternalRoom, m: MafiaState): boolean {
     m.phase = 'ENDED';
     m.winnerTeam = 'citizen';
     m.winReason = '모든 마피아가 검거되어 시민 팀이 승리했습니다!';
+    m.stateVersion = getGameStateVersion(m) + 1;
+    m.updatedAt = Date.now();
     pushMessage(room, {
       type: 'system',
       senderId: 'system',
@@ -5790,6 +5913,8 @@ function checkMafiaWin(room: InternalRoom, m: MafiaState): boolean {
     m.phase = 'ENDED';
     m.winnerTeam = 'mafia';
     m.winReason = '마피아 세력이 마을을 장악하여 마피아 팀이 승리했습니다!';
+    m.stateVersion = getGameStateVersion(m) + 1;
+    m.updatedAt = Date.now();
     pushMessage(room, {
       type: 'system',
       senderId: 'system',
@@ -5856,6 +5981,8 @@ function resolveMafiaNight(room: InternalRoom, m: MafiaState, now: number) {
     room.mafiaExtras.submittedRoles = {};
     room.mafiaExtras.dayChattedBots = {};
   }
+  m.stateVersion = getGameStateVersion(m) + 1;
+  m.updatedAt = now;
 }
 
 function resolveMafiaVote(room: InternalRoom, m: MafiaState, now: number) {
@@ -5910,6 +6037,8 @@ function resolveMafiaVote(room: InternalRoom, m: MafiaState, now: number) {
   m.phase = 'NIGHT';
   m.phaseEndsAt = now + 30_000;
   m.morningAnnouncement = null;
+  m.stateVersion = getGameStateVersion(m) + 1;
+  m.updatedAt = now;
 }
 
 function passBombToNext(room: InternalRoom, b: BombState, passerName: string, answerText: string, now: number) {
@@ -5929,6 +6058,8 @@ function passBombToNext(room: InternalRoom, b: BombState, passerName: string, an
   b.nextBotAnswerAt = nextPlayer?.isBot
     ? now + 1500 + Math.random() * 1900
     : undefined;
+  b.stateVersion = getGameStateVersion(b) + 1;
+  b.updatedAt = now;
 
   room.bombExtras = {
     expectedTarget: prompt.expectedTarget,
@@ -5948,11 +6079,6 @@ function tickRoomGame(room: InternalRoom, now: number) {
     if (currentPlayer?.isBot && g.nextBotMoveAt && now >= g.nextBotMoveAt) {
       const mv = pickBestGomokuBotMove(g.board, g.turn, g.renju33);
       applyGomokuMoveInternal(room, g, currentId, mv.r, mv.c);
-    } else if (now >= g.turnDeadline) {
-      const oppId = g.turn === 1 ? g.whiteId : g.blackId;
-      const oppName = room.players.find((p) => p.id === oppId)?.nickname ?? '상대';
-      g.winnerId = oppId;
-      g.winReason = `시간 초과! ${oppName}님 승리`;
     }
   } else if (g.type === 'chess') {
     if (g.winnerId) return;
@@ -5968,6 +6094,8 @@ function tickRoomGame(room: InternalRoom, now: number) {
           const nextId = res.nextState.turn === 'w' ? res.nextState.whiteId : res.nextState.blackId;
           const nextP = room.players.find((p) => p.id === nextId);
           res.nextState.nextBotMoveAt = !res.nextState.winnerId && nextP?.isBot ? now + 750 : undefined;
+          res.nextState.stateVersion = getGameStateVersion(g) + 1;
+          res.nextState.updatedAt = now;
           room.activeGame = res.nextState;
           if (res.nextState.winnerId) {
             pushMessage(room, {
@@ -6006,6 +6134,7 @@ function tickRoomGame(room: InternalRoom, now: number) {
 
         g.phase = 'ROUND_END';
         g.turnEndsAt = now + 2_500;
+        bumpGameStateVersion(room, now);
         return;
       }
 
@@ -6042,6 +6171,7 @@ function tickRoomGame(room: InternalRoom, now: number) {
           senderName: '끝말잇기',
           content: `👑 ${champName}님이 ${g.maxRounds}라운드 합산 ${topScore}점으로 우승했습니다!`,
         });
+        bumpGameStateVersion(room, now);
         return;
       }
 
@@ -6070,6 +6200,7 @@ function tickRoomGame(room: InternalRoom, now: number) {
       g.turnEndsAt = now + 12_000;
       g.turnDurationMs = 12_000;
       g.nextBotMoveAt = nextP?.isBot ? now + 1400 + Math.random() * 1000 : undefined;
+      bumpGameStateVersion(room, now);
     }
   } else if (g.type === 'liar') {
     if (g.phase === 'ENDED') return;
@@ -6077,6 +6208,7 @@ function tickRoomGame(room: InternalRoom, now: number) {
       if (now >= g.phaseEndsAt) {
         g.phase = 'EXPLAIN';
         g.phaseEndsAt = now + 22_000;
+        bumpGameStateVersion(room, now);
       }
     } else if (g.phase === 'EXPLAIN') {
       const speakerId = g.speakerOrder[g.currentSpeakerIdx];
@@ -6136,20 +6268,25 @@ function tickRoomGame(room: InternalRoom, now: number) {
         g.phase = 'VOTE';
         g.phaseEndsAt = now + 20_000;
         g.votes = {};
+        bumpGameStateVersion(room, now);
       }
     } else if (g.phase === 'VOTE') {
+      let botVoted = false;
       if (now >= g.phaseEndsAt - 17_500) {
         for (const pid of g.speakerOrder) {
           const meta = room.players.find((p) => p.id === pid);
           if (meta?.isBot && !g.votes[pid]) {
             const suspects = g.speakerOrder.filter((id) => id !== pid);
             g.votes[pid] = suspects[Math.floor(Math.random() * suspects.length)] ?? pid;
+            botVoted = true;
           }
         }
       }
       const allVoted = g.speakerOrder.every((id) => Boolean(g.votes[id]));
       if (allVoted || now >= g.phaseEndsAt) {
         resolveLiarVote(room, g, now);
+      } else if (botVoted) {
+        bumpGameStateVersion(room, now);
       }
     } else if (g.phase === 'VOTE_RESULT') {
       if (now >= g.phaseEndsAt) {
@@ -6176,6 +6313,7 @@ function tickRoomGame(room: InternalRoom, now: number) {
     const alivePlayers = Object.values(g.players).filter((p) => p.alive);
 
     if (g.phase === 'NIGHT') {
+      let botSubmitted = false;
       // Auto-submit bot night actions after 3s (Night = 30s)
       if (now >= g.phaseEndsAt - 27_000 && extras) {
         for (const mp of alivePlayers) {
@@ -6197,6 +6335,7 @@ function tickRoomGame(room: InternalRoom, now: number) {
             }
           }
           extras.submittedRoles[mp.id] = true;
+          botSubmitted = true;
         }
       }
 
@@ -6205,11 +6344,14 @@ function tickRoomGame(room: InternalRoom, now: number) {
         extras && specialAlive.every((p) => extras.submittedRoles[p.id]);
       if (allSubmitted || now >= g.phaseEndsAt) {
         resolveMafiaNight(room, g, now);
+      } else if (botSubmitted) {
+        bumpGameStateVersion(room, now);
       }
     } else if (g.phase === 'MORNING') {
       if (now >= g.phaseEndsAt) {
         g.phase = 'DAY';
         g.phaseEndsAt = now + 60_000;
+        bumpGameStateVersion(room, now);
       }
     } else if (g.phase === 'DAY') {
       // Bots send 1 brief discussion remark (Day = 60s)
@@ -6244,8 +6386,10 @@ function tickRoomGame(room: InternalRoom, now: number) {
         g.phase = 'VOTE';
         g.phaseEndsAt = now + 20_000;
         g.votes = {};
+        bumpGameStateVersion(room, now);
       }
     } else if (g.phase === 'VOTE') {
+      let botVoted = false;
       if (now >= g.phaseEndsAt - 17_500) {
         for (const mp of alivePlayers) {
           const meta = room.players.find((p) => p.id === mp.id);
@@ -6258,12 +6402,15 @@ function tickRoomGame(room: InternalRoom, now: number) {
               );
               g.votes[mp.id] = suspects[Math.floor(Math.random() * suspects.length)]?.id ?? 'skip';
             }
+            botVoted = true;
           }
         }
       }
       const allVoted = alivePlayers.every((p) => Boolean(g.votes[p.id]));
       if (allVoted || now >= g.phaseEndsAt) {
         resolveMafiaVote(room, g, now);
+      } else if (botVoted) {
+        bumpGameStateVersion(room, now);
       }
     }
   } else if (g.type === 'catchmind') {
@@ -6271,6 +6418,7 @@ function tickRoomGame(room: InternalRoom, now: number) {
     const extras = room.garticExtras;
     if (!extras) return;
 
+    let botSubmitted = false;
     const stepDuration = getGarticStepDuration(g.phase);
     if (now >= g.phaseEndsAt - (stepDuration - 2_000)) {
       for (const pid of g.playerOrder) {
@@ -6295,12 +6443,15 @@ function tickRoomGame(room: InternalRoom, now: number) {
         if (!g.submittedPlayerIds.includes(pid)) {
           g.submittedPlayerIds.push(pid);
         }
+        botSubmitted = true;
       }
     }
 
     const allSubmitted = g.playerOrder.every((pid) => Boolean(extras.drafts[pid]?.submitted));
     if (allSubmitted || now >= g.phaseEndsAt) {
       advanceGarticStep(room, g, now);
+    } else if (botSubmitted) {
+      bumpGameStateVersion(room, now);
     }
   } else if (g.type === 'bomb') {
     if (g.phase === 'GAME_END') return;
@@ -6333,6 +6484,7 @@ function tickRoomGame(room: InternalRoom, now: number) {
           g.phase = 'EXPLODED';
           g.fuseEndsAt = now + 2_600;
         }
+        bumpGameStateVersion(room, now);
         return;
       }
 
@@ -6368,6 +6520,7 @@ function tickRoomGame(room: InternalRoom, now: number) {
         sampleAnswers: prompt.sampleAnswers,
         botWillFail: Math.random() < 0.25,
       };
+      bumpGameStateVersion(room, now);
     }
   } else if (g.type === 'pico') {
     tickPicoGame(room, g, now);
@@ -6566,10 +6719,42 @@ export function listPublicRooms(viewerPlayerId?: string): RoomPublicSummary[] {
   return list;
 }
 
+function computeRoomSyncFingerprint(room: RoomClientState): string {
+  const g = room.activeGame ?? null;
+  const gId = g ? g.id ?? `${g.type}:${'startedAt' in g && typeof g.startedAt === 'number' ? g.startedAt : 0}` : '';
+  const gVer = getGameStateVersion(g);
+  const gPhase = g && 'phase' in g ? String((g as { phase?: unknown }).phase ?? '') : '';
+  const fuseUrgency = g?.type === 'bomb' ? (g.fuseUrgency ?? '') : '';
+  const playersFp = room.players
+    .map((p) => `${p.id}:${p.nickname}:${p.isReady ? 1 : 0}:${p.isBot ? 1 : 0}`)
+    .join(',');
+  const msgs = room.messages ?? [];
+  const latestMsgId = msgs.length > 0 ? msgs[msgs.length - 1].id : '';
+  let rxSum = 0;
+  let pollSum = 0;
+  for (const m of msgs) {
+    if (m.reactions) {
+      for (const arr of Object.values(m.reactions)) {
+        rxSum += arr.length;
+      }
+    }
+    if (m.poll?.options) {
+      for (const opt of m.poll.options) {
+        pollSum += opt.voterIds.length;
+      }
+    }
+  }
+  return `${room.id}|${room.name}|${room.hostId}|${room.players.length}:${playersFp}|${msgs.length}:${latestMsgId}:${rxSum}:${pollSum}|${gId}:${gVer}:${gPhase}:${fuseUrgency}`;
+}
+
 export function pollRoomState(
   roomId: string,
-  playerId: string
-): { ok: true; room: RoomClientState } | { ok: false; error: string; status: number; kicked?: boolean } {
+  playerId: string,
+  fingerprint?: string
+):
+  | { ok: true; unchanged: true }
+  | { ok: true; room: RoomClientState }
+  | { ok: false; error: string; status: number; kicked?: boolean } {
   const store = getStore();
   const now = Date.now();
   const room = store.get(roomId);
@@ -6593,7 +6778,11 @@ export function pollRoomState(
   tickRoomGame(room, now);
   persistSnapshot();
 
-  return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+  const sanitized = sanitizeRoomForPlayer(room, playerId);
+  if (fingerprint && computeRoomSyncFingerprint(sanitized) === fingerprint) {
+    return { ok: true, unchanged: true };
+  }
+  return { ok: true, room: sanitized };
 }
 
 export function createRoom(
@@ -6811,7 +7000,7 @@ function syncRoomSnapshot(
       });
     }
     mergeClosedGameIds(existing, incomingClosedGameIds);
-    adoptActiveGameIfMissing(existing, snapshot.activeGame, now);
+    mergeServerActiveGame(existing, snapshot.activeGame, now);
     mergeRoomMessages(existing, incomingMsgs, incomingDelIds);
     tickRoomGame(existing, now);
     persistSnapshot(true);
@@ -6866,7 +7055,7 @@ function syncRoomSnapshot(
     createdAt: typeof snapshot.createdAt === 'number' ? snapshot.createdAt : now,
   };
   mergeClosedGameIds(rebuilt, incomingClosedGameIds);
-  adoptActiveGameIfMissing(rebuilt, snapshot.activeGame, now);
+  mergeServerActiveGame(rebuilt, snapshot.activeGame, now);
   mergeRoomMessages(rebuilt, incomingMsgs, incomingDelIds);
 
   store.set(rebuilt.id, rebuilt);
@@ -6904,22 +7093,44 @@ export async function performRoomAction(
     return leaveRoom(String(body.roomId ?? ''), String(body.playerId ?? body.userId ?? ''));
   }
 
-  if (action === 'sync_room' || action === 'rejoin') {
-    const snapshot = (body.roomSnapshot ?? body.room) as RoomClientState | undefined;
+  if (action === 'sync_room' || action === 'sync_game' || action === 'rejoin') {
+    const syncRoomId = String(body.roomId ?? body.roomSnapshot?.id ?? body.room?.id ?? '');
     const syncPlayerId = String(body.playerId ?? body.userId ?? body.profile?.id ?? '');
-    if (!snapshot || !snapshot.id) {
-      return { ok: false, error: '동기화할 방 정보가 없습니다.', status: 400 };
+    const snapshot = (body.roomSnapshot ?? body.room) as RoomClientState | undefined;
+    if (snapshot && snapshot.id) {
+      const snapVer = getGameStateVersion(snapshot.activeGame);
+      const bodyVer = getGameStateVersion(body.activeGame);
+      const useBodyGame =
+        Boolean(body.activeGame) &&
+        (!snapshot.activeGame ||
+          bodyVer > snapVer ||
+          (bodyVer === snapVer && (body.activeGame.updatedAt ?? 0) > (snapshot.activeGame.updatedAt ?? 0)));
+      const mergedSnapshot: RoomClientState = useBodyGame
+        ? { ...snapshot, activeGame: body.activeGame }
+        : snapshot;
+      return syncRoomSnapshot(
+        store,
+        mergedSnapshot,
+        syncPlayerId,
+        body.profile,
+        now,
+        body.recentMessages,
+        body.deletedMessageIds,
+        body.closedGameIds
+      );
     }
-    return syncRoomSnapshot(
-      store,
-      snapshot,
-      syncPlayerId,
-      body.profile,
-      now,
-      body.recentMessages,
-      body.deletedMessageIds,
-      body.closedGameIds
-    );
+    if (action === 'sync_game' && syncRoomId) {
+      const target = store.get(syncRoomId);
+      if (!target) {
+        return { ok: false, error: '동기화할 방을 찾을 수 없습니다.', status: 404 };
+      }
+      mergeClosedGameIds(target, body.closedGameIds);
+      mergeServerActiveGame(target, body.activeGame, now);
+      tickRoomGame(target, now);
+      persistSnapshot(true);
+      return { ok: true, room: sanitizeRoomForPlayer(target, syncPlayerId) };
+    }
+    return { ok: false, error: '동기화할 방 정보가 없습니다.', status: 400 };
   }
 
   if (action === 'heartbeat') {
@@ -6981,8 +7192,8 @@ export async function performRoomAction(
     if (hbIncomingClosed.length > 0) {
       mergeClosedGameIds(hbRoom, hbIncomingClosed);
     }
-    if (!hbRoom.activeGame && body.roomSnapshot?.activeGame) {
-      adoptActiveGameIfMissing(hbRoom, body.roomSnapshot.activeGame, now);
+    if (body.roomSnapshot?.activeGame || body.activeGame) {
+      mergeServerActiveGame(hbRoom, body.roomSnapshot?.activeGame ?? body.activeGame, now);
     }
 
     const hbIncomingMsgs = [
@@ -7028,7 +7239,7 @@ export async function performRoomAction(
       room,
       Array.isArray(body.roomSnapshot.closedGameIds) ? body.roomSnapshot.closedGameIds : body.closedGameIds
     );
-    adoptActiveGameIfMissing(room, body.roomSnapshot.activeGame, now);
+    mergeServerActiveGame(room, body.roomSnapshot.activeGame, now);
     mergeRoomMessages(
       room,
       Array.isArray(body.roomSnapshot.messages) ? body.roomSnapshot.messages : undefined,
@@ -7418,16 +7629,25 @@ export async function performRoomAction(
     const g = room.activeGame;
     if (!g) return { ok: false, error: '활성화된 게임이 없습니다.', status: 400 };
     const sub = String(body.subAction ?? '');
+    const preVersion = getGameStateVersion(g);
+    const ensureVersionBump = () => {
+      if (room.activeGame && getGameStateVersion(room.activeGame) <= preVersion) {
+        room.activeGame.stateVersion = preVersion + 1;
+        room.activeGame.updatedAt = now;
+      }
+    };
 
     if (g.type === 'gomoku') {
       if (sub === 'placeStone') {
         const res = applyGomokuMoveInternal(room, g, playerId, Number(body.r), Number(body.c));
         if (res.ok === false) return { ok: false, error: res.error, status: 400 };
+        ensureVersionBump();
         persistSnapshot(true);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
       if (sub === 'toggleRenju' && room.hostId === playerId && g.moveCount === 0) {
         g.renju33 = !g.renju33;
+        ensureVersionBump();
         persistSnapshot();
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
@@ -7448,6 +7668,8 @@ export async function performRoomAction(
         const nextId = res.nextState.turn === 'w' ? res.nextState.whiteId : res.nextState.blackId;
         const nextP = room.players.find((p) => p.id === nextId);
         res.nextState.nextBotMoveAt = !res.nextState.winnerId && nextP?.isBot ? now + 750 : undefined;
+        res.nextState.stateVersion = preVersion + 1;
+        res.nextState.updatedAt = now;
         room.activeGame = res.nextState;
         if (res.nextState.winnerId) {
           pushMessage(room, {
@@ -7493,6 +7715,8 @@ export async function performRoomAction(
           if (!restored) {
             return { ok: false, error: '이전 수 스냅샷을 찾을 수 없습니다.', status: 400 };
           }
+          restored.stateVersion = preVersion + 1;
+          restored.updatedAt = now;
           room.chessSnapshots = snapshots.slice(0, targetIdx);
           room.activeGame = restored;
           pushMessage(room, {
@@ -7507,6 +7731,7 @@ export async function performRoomAction(
             requesterName: player.nickname,
             requestedAt: now,
           };
+          ensureVersionBump();
           pushMessage(room, {
             type: 'system',
             senderId: 'system',
@@ -7548,6 +7773,8 @@ export async function performRoomAction(
             g.takebackRequest = null;
             return { ok: false, error: '되돌릴 수 있는 스냅샷이 없습니다.', status: 400 };
           }
+          restored.stateVersion = preVersion + 1;
+          restored.updatedAt = now;
           room.chessSnapshots = snapshots.slice(0, targetIdx);
           room.activeGame = restored;
           pushMessage(room, {
@@ -7558,6 +7785,7 @@ export async function performRoomAction(
           });
         } else {
           g.takebackRequest = null;
+          ensureVersionBump();
           pushMessage(room, {
             type: 'system',
             senderId: 'system',
@@ -7573,6 +7801,7 @@ export async function performRoomAction(
     if (g.type === 'wordchain') {
       if (sub === 'toggleMannerMode' && room.hostId === playerId && g.phase !== 'GAME_END') {
         g.mannerMode = !g.mannerMode;
+        ensureVersionBump();
         pushMessage(room, {
           type: 'system',
           senderId: 'system',
@@ -7631,6 +7860,7 @@ export async function performRoomAction(
           true
         );
         if (res.ok === false) return { ok: false, error: res.error, status: 400 };
+        ensureVersionBump();
         persistSnapshot(true);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
@@ -7643,6 +7873,7 @@ export async function performRoomAction(
       if (sub === 'skipReveal' && g.phase === 'ROLE_REVEAL' && room.hostId === playerId) {
         g.phase = 'EXPLAIN';
         g.phaseEndsAt = now + 22_000;
+        ensureVersionBump();
         persistSnapshot(true);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
@@ -7660,6 +7891,7 @@ export async function performRoomAction(
           timestamp: now,
         });
         advanceLiarExplain(room, g, now);
+        ensureVersionBump();
         persistSnapshot(true);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
@@ -7667,6 +7899,7 @@ export async function performRoomAction(
         g.phase = 'VOTE';
         g.phaseEndsAt = now + 20_000;
         g.votes = {};
+        ensureVersionBump();
         persistSnapshot(true);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
@@ -7679,11 +7912,13 @@ export async function performRoomAction(
         if (g.speakerOrder.every((id) => Boolean(g.votes[id]))) {
           resolveLiarVote(room, g, now);
         }
+        ensureVersionBump();
         persistSnapshot(true);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
       if (sub === 'skipVoteResult' && g.phase === 'VOTE_RESULT' && room.hostId === playerId) {
         advanceLiarVoteResult(room, g, now);
+        ensureVersionBump();
         persistSnapshot(true);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
@@ -7694,11 +7929,13 @@ export async function performRoomAction(
         const guess = String(body.guess ?? '').trim().slice(0, 40);
         if (!guess) return { ok: false, error: '제시어 정답을 입력해주세요.', status: 400 };
         resolveLiarGuess(room, g, guess);
+        ensureVersionBump();
         persistSnapshot(true);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
       if (sub === 'nextRound' && g.phase === 'ROUND_END' && room.hostId === playerId) {
         startNextLiarRound(room, g, now);
+        ensureVersionBump();
         persistSnapshot(true);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
@@ -7732,6 +7969,7 @@ export async function performRoomAction(
         if (room.mafiaExtras && aliveSpecial.every((p) => room.mafiaExtras!.submittedRoles[p.id])) {
           resolveMafiaNight(room, g, now);
         }
+        ensureVersionBump();
         persistSnapshot(true);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
@@ -7740,6 +7978,7 @@ export async function performRoomAction(
         g.phase = 'VOTE';
         g.phaseEndsAt = now + 20_000;
         g.votes = {};
+        ensureVersionBump();
         persistSnapshot(true);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
@@ -7751,6 +7990,7 @@ export async function performRoomAction(
         if (alive.every((p) => Boolean(g.votes[p.id]))) {
           resolveMafiaVote(room, g, now);
         }
+        ensureVersionBump();
         persistSnapshot(true);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
@@ -7772,6 +8012,7 @@ export async function performRoomAction(
             g.albumBookIdx += 1;
             g.albumStepIdx = 0;
           }
+          ensureVersionBump();
           persistSnapshot(true);
           return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
         }
@@ -7783,6 +8024,7 @@ export async function performRoomAction(
             const prevBook = extras.books[g.albumBookIdx];
             g.albumStepIdx = Math.max(0, (prevBook?.entries.length ?? 1) - 1);
           }
+          ensureVersionBump();
           persistSnapshot(true);
           return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
         }
@@ -7790,6 +8032,7 @@ export async function performRoomAction(
           const idx = Math.max(0, Math.min(extras.books.length - 1, Number(body.bookIdx) || 0));
           g.albumBookIdx = idx;
           g.albumStepIdx = 0;
+          ensureVersionBump();
           persistSnapshot(true);
           return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
         }
@@ -7809,6 +8052,7 @@ export async function performRoomAction(
         if (g.playerOrder.every((pid) => Boolean(extras.drafts[pid]?.submitted))) {
           advanceGarticStep(room, g, now);
         }
+        ensureVersionBump();
         persistSnapshot(true);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
@@ -7819,6 +8063,7 @@ export async function performRoomAction(
             strokes: sanitizeGarticStrokes(body.strokes),
             submitted: false,
           };
+          ensureVersionBump();
           persistSnapshot();
         }
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
@@ -7835,6 +8080,7 @@ export async function performRoomAction(
         if (g.playerOrder.every((pid) => Boolean(extras.drafts[pid]?.submitted))) {
           advanceGarticStep(room, g, now);
         }
+        ensureVersionBump();
         persistSnapshot(true);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
@@ -7849,6 +8095,7 @@ export async function performRoomAction(
         if (g.playerOrder.every((pid) => Boolean(extras.drafts[pid]?.submitted))) {
           advanceGarticStep(room, g, now);
         }
+        ensureVersionBump();
         persistSnapshot(true);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
@@ -7864,6 +8111,7 @@ export async function performRoomAction(
           return { ok: false, error: '정답이 아닙니다! 다시 입력해보세요.', status: 400 };
         }
         passBombToNext(room, g, player.nickname, answer, now);
+        ensureVersionBump();
         persistSnapshot(true);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
@@ -7875,6 +8123,7 @@ export async function performRoomAction(
           return { ok: false, error: '방장만 스테이지를 리셋할 수 있습니다.', status: 403 };
         }
         startPicoStage(room, g, g.stage, now);
+        ensureVersionBump();
         persistSnapshot(true);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
@@ -7884,6 +8133,7 @@ export async function performRoomAction(
         }
         const stageNum = Math.max(1, Math.min(10, Math.floor(Number(body.stage) || 1)));
         startPicoStage(room, g, stageNum, now);
+        ensureVersionBump();
         persistSnapshot(true);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
@@ -7922,6 +8172,7 @@ export async function performRoomAction(
           g.doorUnlocked = true;
         }
         tickPicoGame(room, g, now);
+        ensureVersionBump();
         persistSnapshot(false);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
@@ -7942,6 +8193,7 @@ export async function performRoomAction(
         fp.facing = body.facing === -1 ? -1 : 1;
         fp.updatedAt = now;
         tickFarmGame(room, g, now);
+        ensureVersionBump();
         persistSnapshot(false);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
@@ -7955,6 +8207,7 @@ export async function performRoomAction(
         const res = performFarmInteractInternal(room, g, fp, now);
         if (res.ok === false) return { ok: false, error: res.error, status: 400 };
         tickFarmGame(room, g, now);
+        ensureVersionBump();
         persistSnapshot(true);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
@@ -7962,6 +8215,7 @@ export async function performRoomAction(
       if (sub === 'drop' && fp) {
         fp.carrying = null;
         g.tickSeq += 1;
+        ensureVersionBump();
         persistSnapshot(false);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
@@ -7983,6 +8237,7 @@ export async function performRoomAction(
         const taken = g.kitchenSlots.pop()!;
         addCargoToBasket(g, fp, taken);
         g.tickSeq += 1;
+        ensureVersionBump();
         persistSnapshot(true);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
@@ -8084,6 +8339,7 @@ export async function performRoomAction(
         }
         checkFarmMilestonesAndNotify(room, g);
         g.tickSeq += 1;
+        ensureVersionBump();
         persistSnapshot(true);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
@@ -8155,13 +8411,17 @@ export default async function handler(req: any, res: any) {
         getQueryParam(req.query, 'playerId') ?? getQueryParam(req.query, 'userId');
 
       if (roomId && playerId) {
-        const result = pollRoomState(roomId, playerId);
+        const fingerprint = getQueryParam(req.query, 'fingerprint');
+        const result = pollRoomState(roomId, playerId, fingerprint);
         if (result.ok === false) {
           return res.status(result.status).json({
             ok: false,
             error: result.error,
             kicked: Boolean(result.kicked),
           });
+        }
+        if ('unchanged' in result) {
+          return res.status(200).json({ unchanged: true });
         }
         return res.status(200).json({ ok: true, room: result.room });
       }

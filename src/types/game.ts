@@ -58,6 +58,8 @@ export type GomokuStone = 0 | 1 | 2; // 0 empty, 1 black, 2 white
 
 export interface GomokuState {
   id?: string;
+  stateVersion?: number;
+  updatedAt?: number;
   type: 'gomoku';
   board: GomokuStone[][]; // 15x15
   blackId: string;
@@ -66,7 +68,7 @@ export interface GomokuState {
   renju33: boolean;
   lastMove: { r: number; c: number } | null;
   moveCount: number;
-  turnDeadline: number;
+  turnDeadline?: number;
   winnerId: string | null; // null while playing, 'draw' or playerId
   winReason: string | null;
   winLine: Array<{ r: number; c: number }> | null;
@@ -102,6 +104,8 @@ export interface ChessMoveRecord {
 
 export interface ChessState {
   id?: string;
+  stateVersion?: number;
+  updatedAt?: number;
   type: 'chess';
   board: (ChessPiece | null)[][]; // 8x8, row 0 is rank 8 (Black back rank)
   whiteId: string;
@@ -143,6 +147,8 @@ export interface WordChainEntry {
 
 export interface WordChainState {
   id?: string;
+  stateVersion?: number;
+  updatedAt?: number;
   type: 'wordchain';
   round: number;
   maxRounds: number;
@@ -185,6 +191,8 @@ export interface LiarExplanation {
 
 export interface LiarState {
   id?: string;
+  stateVersion?: number;
+  updatedAt?: number;
   type: 'liar';
   currentRound: number;
   totalRounds: number;
@@ -221,6 +229,8 @@ export interface MafiaPlayerState {
 
 export interface MafiaState {
   id?: string;
+  stateVersion?: number;
+  updatedAt?: number;
   type: 'mafia';
   dayNumber: number;
   phase: MafiaPhase;
@@ -287,6 +297,8 @@ export interface GarticPlayerTask {
 
 export interface CatchMindState {
   id?: string;
+  stateVersion?: number;
+  updatedAt?: number;
   type: 'catchmind';
   phase: GarticPhase;
   step: number; // 0 .. totalSteps - 1
@@ -305,6 +317,8 @@ export type BombPromptKind = 'prefix' | 'chosung' | 'math';
 
 export interface BombState {
   id?: string;
+  stateVersion?: number;
+  updatedAt?: number;
   type: 'bomb';
   round: number;
   holderId: string;
@@ -358,6 +372,8 @@ export interface PicoEnemyState {
 
 export interface PicoState {
   id?: string;
+  stateVersion?: number;
+  updatedAt?: number;
   type: 'pico';
   stage: number;
   totalStages: number;
@@ -435,6 +451,8 @@ export interface FarmPlayerState {
 
 export interface FarmState {
   id?: string;
+  stateVersion?: number;
+  updatedAt?: number;
   type: 'farm';
   gold: number;
   totalHarvested: number;

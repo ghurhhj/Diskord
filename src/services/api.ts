@@ -49,10 +49,24 @@ export async function fetchPublicRooms(playerId?: string): Promise<RoomPublicSum
   return data.rooms ?? [];
 }
 
-export async function pollRoom(roomId: string, playerId: string): Promise<RoomClientState> {
+export type PollRoomResult =
+  | { unchanged: true }
+  | { unchanged: false; room: RoomClientState };
+
+export async function pollRoom(
+  roomId: string,
+  playerId: string,
+  fingerprint?: string
+): Promise<PollRoomResult> {
   const params = new URLSearchParams({ roomId, playerId, userId: playerId });
+  if (fingerprint) {
+    params.set('fingerprint', fingerprint);
+  }
   const res = await fetch(`/api/rooms?${params.toString()}`, { cache: 'no-store' });
   const data = await safeParseJsonResponse(res);
+  if (res.ok && data && data.unchanged === true) {
+    return { unchanged: true };
+  }
   if (!res.ok || data.ok === false || !data.room) {
     const err = new Error(data.error || '방 상태를 가져오지 못했습니다.') as Error & {
       status?: number;
@@ -62,7 +76,7 @@ export async function pollRoom(roomId: string, playerId: string): Promise<RoomCl
     err.kicked = Boolean(data.kicked);
     throw err;
   }
-  return data.room;
+  return { unchanged: false, room: data.room };
 }
 
 export async function apiSyncRoom(
@@ -78,6 +92,25 @@ export async function apiSyncRoom(
     recentMessages: room.messages.slice(-30),
     deletedMessageIds: room.deletedMessageIds ?? [],
     closedGameIds: room.closedGameIds ?? [],
+    roomSnapshot: room,
+  });
+  return data.room;
+}
+
+export async function apiSyncGame(
+  room: RoomClientState,
+  profile: UserProfile
+): Promise<RoomClientState> {
+  const data = await postApi<{ room: RoomClientState }>({
+    action: 'sync_game',
+    roomId: room.id,
+    playerId: profile.id,
+    userId: profile.id,
+    profile,
+    activeGame: room.activeGame,
+    closedGameIds: room.closedGameIds ?? [],
+    recentMessages: room.messages.slice(-30),
+    deletedMessageIds: room.deletedMessageIds ?? [],
     roomSnapshot: room,
   });
   return data.room;
