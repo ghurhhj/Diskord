@@ -6,10 +6,8 @@ export type GameType =
   | 'mafia'
   | 'catchmind'
   | 'bomb'
-  | 'pico'
-  | 'farm'
   | 'badminton'
-  | 'brawl';
+  | 'tds';
 
 export interface UserProfile {
   id: string;
@@ -355,143 +353,6 @@ export interface BombState {
   nextBotAnswerAt?: number;
 }
 
-/* ==================== 10. PICO PARK CO-OP (10 STAGES) ==================== */
-export interface PicoPlayerState {
-  id: string;
-  color: string;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  facing: 1 | -1;
-  onGround: boolean;
-  alive: boolean;
-  enteredDoor: boolean;
-  updatedAt: number;
-}
-
-export interface PicoCrateState {
-  id: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  requiredPlayers: number;
-}
-
-export interface PicoEnemyState {
-  id: string;
-  x: number;
-  y: number;
-  vx: number;
-  minX: number;
-  maxX: number;
-}
-
-export interface PicoState {
-  id?: string;
-  stateVersion?: number;
-  updatedAt?: number;
-  type: 'pico';
-  stage: number;
-  totalStages: number;
-  stageAttempt: number;
-  phase: 'ACTIVE' | 'STAGE_CLEAR' | 'GAME_END';
-  phaseEndsAt?: number;
-  players: Record<string, PicoPlayerState>;
-  crates: PicoCrateState[];
-  switches: Record<string, boolean>;
-  switchLatchUntil?: Record<string, number>;
-  lifts: Record<string, number>;
-  bridges: Record<string, number>;
-  crumbleTriggeredAt: Record<string, number>;
-  seesawAngle: number;
-  enemies: PicoEnemyState[];
-  keyPickedUpBy: string | null;
-  doorUnlocked: boolean;
-  winReason: string | null;
-  tickSeq: number;
-}
-
-/* ==================== 11. CO-OP FARM (다함께 농장) ==================== */
-export type FarmCropType = 'wheat' | 'carrot' | 'strawberry' | 'corn' | 'watermelon' | 'pumpkin';
-export type FarmProductType = 'egg' | 'milk';
-export type FarmDishType = 'bread' | 'soup' | 'cake' | 'juice' | 'pie';
-
-export interface FarmCargoItem {
-  category: 'crop' | 'product' | 'dish';
-  item: FarmCropType | FarmProductType | FarmDishType;
-  golden?: boolean;
-}
-
-export type FarmCarryingItem =
-  | { kind: 'seed'; crop: FarmCropType; count: number }
-  | { kind: 'water'; charges: number }
-  | { kind: 'basket'; items: FarmCargoItem[] }
-  | null;
-
-export interface FarmPlotState {
-  id: number; // 0..23
-  x: number;
-  y: number;
-  unlocked: boolean;
-  crop: FarmCropType | null;
-  progress: number; // 0..1
-  watered: boolean;
-  ready: boolean;
-  golden?: boolean;
-}
-
-export interface FarmAnimalPenState {
-  unlocked: boolean;
-  progress: number; // 0..1
-  ready: boolean;
-  fedBoostUntil: number;
-}
-
-export interface FarmWeatherEvent {
-  kind: 'rain' | 'sunshine';
-  label: string;
-  endsAt: number;
-}
-
-export interface FarmPlayerState {
-  id: string;
-  color: string;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  facing: 1 | -1;
-  carrying: FarmCarryingItem;
-  updatedAt: number;
-}
-
-export interface FarmState {
-  id?: string;
-  stateVersion?: number;
-  updatedAt?: number;
-  type: 'farm';
-  gold: number;
-  totalHarvested: number;
-  totalCrafted: number;
-  milestoneLevel: number; // 0..10 completed
-  plotLevel: number; // 1 (8 plots), 2 (16 plots), 3 (24 plots)
-  seedLevel: number; // 1..6 (wheat, carrot, strawberry, corn, watermelon, pumpkin)
-  sprinklerLevel: number; // 0..3
-  cartLevel: number; // 0..2 (capacity 1..3)
-  bootLevel: number; // 0..3
-  coop: FarmAnimalPenState;
-  barn: FarmAnimalPenState;
-  kitchenSlots: FarmCargoItem[];
-  activeEvent: FarmWeatherEvent | null;
-  nextEventAt: number;
-  lastSprinklerAt: number;
-  players: Record<string, FarmPlayerState>;
-  plots: FarmPlotState[];
-  tickSeq: number;
-}
-
 /* ==================== 12. STICKMAN BADMINTON (스틱맨 배드민턴) ==================== */
 export interface BadmintonPlayerState {
   id: string;
@@ -540,84 +401,103 @@ export interface BadmintonState {
   startedAt?: number;
 }
 
-/* ==================== 13. STICKMAN BRAWL (스틱맨 격투 배틀) ==================== */
-export type BrawlAttackKind = 'combo1' | 'combo2' | 'combo3' | 'special';
+/* ==================== 14. PIXEL TDS (픽셀 디펜스 시뮬레이터) ==================== */
+export type TdsTowerId =
+  | 'guinea'
+  | 'spaniel'
+  | 'ostrich'
+  | 'dohyun'
+  | 'woobin'
+  | 'gibeom'
+  | 'siyoon';
 
-export type BrawlActionKind =
-  | 'idle'
-  | 'walk'
-  | 'jump'
-  | 'guard'
-  | 'combo1'
-  | 'combo2'
-  | 'combo3'
-  | 'special'
-  | 'hurt'
-  | 'ko';
+export type TdsMapId = 'meadow' | 'desert' | 'snow' | 'neon' | 'forest';
 
-export interface BrawlFighterState {
-  id: string;
-  side: 1 | 2;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  facing: 1 | -1;
-  hp: number;
-  energy: number;
-  guarding: boolean;
-  action: BrawlActionKind;
-  actionSeq: number;
+export type TdsTargetMode = 'first' | 'strong' | 'last';
+export type TdsDifficulty = 'easy' | 'normal' | 'hard' | 'nightmare';
+export type TdsPhase =
+  | 'LOBBY'
+  | 'MAP_VOTE'
+  | 'DIFF_VOTE'
+  | 'PLAYING'
+  | 'VICTORY'
+  | 'DEFEAT';
+
+export interface TdsPlayerProgress {
+  coins: number;
+  unlockedTowers: TdsTowerId[];
+  equippedDeck: TdsTowerId[]; // up to 5
+  version: number;
   updatedAt: number;
 }
 
-export interface BrawlProjectileState {
+export interface TdsPlacedTower {
   id: string;
-  ownerSide: 1 | 2;
+  ownerId: string;
+  towerId: TdsTowerId;
   x: number;
   y: number;
-  vx: number;
-  createdAt: number;
+  level: number; // 0..5 (3+ is Marvel Hero Awakening)
+  totalSpent: number;
+  targetMode: TdsTargetMode;
+  totalDamage: number;
+  lastShotAt?: number;
 }
 
-export interface BrawlHitEvent {
-  hitSeq: number;
-  attackerSide: 1 | 2;
-  victimSide: 1 | 2;
-  kind: BrawlAttackKind;
-  damage: number;
-  blocked: boolean;
-  isHeavy: boolean;
+export type TdsEnemyKind = 'normal' | 'fast' | 'hidden' | 'armored' | 'tank' | 'boss';
+
+export interface TdsEnemyState {
+  id: string;
+  kind: TdsEnemyKind;
   x: number;
   y: number;
-  knockVx: number;
-  knockVy: number;
-  timestamp: number;
+  wpIdx: number;
+  lane?: number; // 0 or 1 for dual-lane maps
+  hp: number;
+  maxHp: number;
+  speed: number;
+  armor: number;
+  hidden: boolean;
+  revealedUntil: number;
+  slowUntil: number;
+  slowFactor: number;
+  stunUntil: number;
+  stunImmuneUntil: number;
+  burnUntil: number;
+  burnDps: number;
+  reward: number;
+  distanceTraveled: number;
 }
 
-export interface BrawlState {
+export interface TdsState {
   id?: string;
   stateVersion?: number;
   updatedAt?: number;
-  type: 'brawl';
-  p1Id: string;
-  p2Id: string;
-  p2IsBot: boolean;
-  roundNumber: number;
-  roundSeq: number;
-  wins1: number;
-  wins2: number;
-  targetWins: number; // 2 (Best of 3)
-  phase: 'ROUND_INTRO' | 'FIGHT' | 'ROUND_END' | 'ENDED';
+  type: 'tds';
+  phase: TdsPhase;
   phaseEndsAt?: number;
+  mapChoices: TdsMapId[];
+  mapVotes: Record<string, TdsMapId>;
+  selectedMap: TdsMapId;
+  diffVotes: Record<string, TdsDifficulty>;
+  difficulty: TdsDifficulty;
+  maxWaves: number; // 20 easy, 25 normal, 32 hard, 40 nightmare
+  wave: number;
+  waveStatus: 'PREP' | 'ACTIVE';
+  wavePrepEndsAt?: number;
+  baseHp: number;
+  maxBaseHp: number;
+  speedMultiplier: 1 | 2;
+  cashByPlayer: Record<string, number>;
+  damageByPlayer: Record<string, number>;
+  killsByPlayer: Record<string, number>;
+  towers: TdsPlacedTower[];
+  enemies: TdsEnemyState[];
   lastBanner: string | null;
-  winnerId: string | null;
-  winReason: string | null;
-  p1: BrawlFighterState;
-  p2: BrawlFighterState;
-  projectiles: BrawlProjectileState[];
-  lastHit: BrawlHitEvent | null;
-  lastEnergyTickAt?: number;
+  lastRewardCoins?: number;
+  rewardsGranted?: boolean;
+  simSeq: number;
+  waypointOverrides?: Partial<Record<TdsMapId, Array<Array<{ x: number; y: number }>>>>;
   startedAt?: number;
 }
 
@@ -629,10 +509,8 @@ export type ActiveGameState =
   | MafiaState
   | CatchMindState
   | BombState
-  | PicoState
-  | FarmState
   | BadmintonState
-  | BrawlState;
+  | TdsState;
 
 export interface RoomMessagePreview {
   id: string;
@@ -672,6 +550,7 @@ export interface RoomClientState {
   deletedMessageIds?: string[];
   activeGame: ActiveGameState | null;
   closedGameIds?: string[];
+  tdsProgress?: Record<string, TdsPlayerProgress>;
   createdAt: number;
   serverNow?: number;
 }

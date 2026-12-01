@@ -19,6 +19,7 @@ import type {
   GameType,
   RoomClientState,
   RoomPublicSummary,
+  TdsPlayerProgress,
   UserProfile,
 } from './types/game';
 import { soundFX } from './utils/sound';
@@ -43,10 +44,8 @@ import { LiarGame } from './components/games/LiarGame';
 import { MafiaGame } from './components/games/MafiaGame';
 import { CatchMindGame } from './components/games/CatchMindGame';
 import { BombGame } from './components/games/BombGame';
-import { PicoGame } from './components/games/PicoGame';
-import { FarmGame } from './components/games/FarmGame';
 import { BadmintonGame } from './components/games/BadmintonGame';
-import { BrawlGame } from './components/games/BrawlGame';
+import { TdsGame } from './components/games/TdsGame';
 
 const PROFILE_STORAGE_KEY = 'crown_lounge_profile_v1';
 const ROOM_SESSION_KEY = 'diskord_current_room_v1';
@@ -112,12 +111,56 @@ function getGameStateVersion(g: ActiveGameState | null | undefined): number {
   return 1;
 }
 
+function mergeTdsProgressRecords(
+  localMap?: Record<string, TdsPlayerProgress>,
+  incomingMap?: Record<string, TdsPlayerProgress>
+): Record<string, TdsPlayerProgress> | undefined {
+  if (!localMap && !incomingMap) return undefined;
+  const merged: Record<string, TdsPlayerProgress> = {};
+  const keys = new Set([
+    ...Object.keys(localMap ?? {}),
+    ...Object.keys(incomingMap ?? {}),
+  ]);
+  for (const pid of keys) {
+    const a = localMap?.[pid];
+    const b = incomingMap?.[pid];
+    if (a && !b) {
+      merged[pid] = a;
+    } else if (!a && b) {
+      merged[pid] = b;
+    } else if (a && b) {
+      const pickIncoming =
+        b.version > a.version || (b.version === a.version && b.updatedAt >= a.updatedAt);
+      const primary = pickIncoming ? b : a;
+      const unlocked = Array.from(new Set([...a.unlockedTowers, ...b.unlockedTowers]));
+      merged[pid] = {
+        ...primary,
+        coins: pickIncoming ? b.coins : Math.max(a.coins, b.coins),
+        unlockedTowers: unlocked,
+      };
+    }
+  }
+  return merged;
+}
+
+function getTdsProgressFingerprint(map?: Record<string, TdsPlayerProgress>): string {
+  if (!map) return '';
+  return Object.keys(map)
+    .sort()
+    .map((pid) => {
+      const p = map[pid];
+      return `${pid}:${p.version}:${p.coins}:${p.unlockedTowers.length}:${p.equippedDeck.join('.')}`;
+    })
+    .join(',');
+}
+
 function computeRoomSyncFingerprint(room: RoomClientState): string {
   const g = room.activeGame ?? null;
   const gId = getActiveGameId(g) ?? '';
   const gVer = getGameStateVersion(g);
   const gPhase = g && 'phase' in g ? String((g as { phase?: unknown }).phase ?? '') : '';
   const fuseUrgency = g?.type === 'bomb' ? (g.fuseUrgency ?? '') : '';
+  const tdsFp = getTdsProgressFingerprint(room.tdsProgress);
   const playersFp = room.players
     .map((p) => `${p.id}:${p.nickname}:${p.isReady ? 1 : 0}:${p.isBot ? 1 : 0}`)
     .join(',');
@@ -137,7 +180,7 @@ function computeRoomSyncFingerprint(room: RoomClientState): string {
       }
     }
   }
-  return `${room.id}|${room.name}|${room.hostId}|${room.players.length}:${playersFp}|${msgs.length}:${latestMsgId}:${rxSum}:${pollSum}|${gId}:${gVer}:${gPhase}:${fuseUrgency}`;
+  return `${room.id}|${room.name}|${room.hostId}|${room.players.length}:${playersFp}|${msgs.length}:${latestMsgId}:${rxSum}:${pollSum}|${gId}:${gVer}:${gPhase}:${fuseUrgency}|${tdsFp}`;
 }
 
 export default function App() {
@@ -171,6 +214,9 @@ export default function App() {
   const [mobileLeftOpen, setMobileLeftOpen] = useState(false);
   const [mobileRightOpen, setMobileRightOpen] = useState(false);
   const [inGameRightTab, setInGameRightTab] = useState<'chat' | 'members'>('chat');
+  const [tdsTheaterMode, setTdsTheaterMode] = useState(false);
+  const tdsTheaterModeRef = useRef(false);
+  tdsTheaterModeRef.current = tdsTheaterMode;
 
   // Notification states
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
@@ -195,6 +241,7 @@ export default function App() {
   const messageStoreRef = useRef<Map<string, Map<string, ChatMessage>>>(new Map());
   const deletedIdsRef = useRef<Set<string>>(new Set());
   const activeGameRef = useRef<ActiveGameState | null>(currentRoom?.activeGame ?? null);
+  const tdsProgressRef = useRef<Record<string, TdsPlayerProgress> | undefined>(currentRoom?.tdsProgress);
   const closedGameIdsRef = useRef<Set<string>>(new Set(currentRoom?.closedGameIds ?? []));
   const gameSyncInFlightRef = useRef(false);
   const lastGameReplicationAtRef = useRef<number>(0);
@@ -238,6 +285,7 @@ export default function App() {
     ): { mergedRoom: RoomClientState; needsGameReplication: boolean } => {
       if (prevRoomId && prevRoomId !== nextRoom.id) {
         activeGameRef.current = null;
+        tdsProgressRef.current = undefined;
       }
 
       if (Array.isArray(nextRoom.deletedMessageIds)) {
@@ -316,6 +364,11 @@ export default function App() {
       }
 
       const resolvedGame = activeGameRef.current;
+      const mergedTdsProgress = mergeTdsProgressRecords(
+        tdsProgressRef.current,
+        nextRoom.tdsProgress
+      );
+      tdsProgressRef.current = mergedTdsProgress;
 
       return {
         mergedRoom: {
@@ -324,6 +377,7 @@ export default function App() {
           deletedMessageIds: Array.from(deletedIdsRef.current).slice(-150),
           activeGame: resolvedGame,
           closedGameIds: Array.from(closedGameIdsRef.current).slice(-50),
+          tdsProgress: mergedTdsProgress,
         },
         needsGameReplication,
       };
@@ -351,8 +405,13 @@ export default function App() {
 
       const gType = nextRoom.activeGame?.type ?? '';
       const gId = getActiveGameId(nextRoom.activeGame) ?? '';
+      const gamePhaseFp =
+        nextRoom.activeGame && 'phase' in nextRoom.activeGame
+          ? String((nextRoom.activeGame as { phase?: string }).phase ?? '')
+          : '';
       const isIsolatedCanvasGame =
-        gType === 'pico' || gType === 'farm' || gType === 'badminton' || gType === 'brawl';
+        gType === 'badminton' ||
+        (gType === 'tds' && gamePhaseFp === 'PLAYING');
 
       const playersFp = nextRoom.players
         .map((p) => `${p.id}:${p.nickname}:${p.isReady ? 1 : 0}:${p.isBot ? 1 : 0}`)
@@ -366,12 +425,9 @@ export default function App() {
             }`
         )
         .join(',');
-      const gamePhaseFp =
-        nextRoom.activeGame && 'phase' in nextRoom.activeGame
-          ? String((nextRoom.activeGame as { phase?: string }).phase ?? '')
-          : '';
       const gVer = isIsolatedCanvasGame ? '' : String(getGameStateVersion(nextRoom.activeGame));
-      const structuralFp = `${nextRoom.id}|${nextRoom.hostId}|${nextRoom.name}|${playersFp}|${nextRoom.messages.length}:${msgsFp}|${gType}:${gId}:${gamePhaseFp}:${gVer}`;
+      const tdsFp = isIsolatedCanvasGame ? '' : getTdsProgressFingerprint(nextRoom.tdsProgress);
+      const structuralFp = `${nextRoom.id}|${nextRoom.hostId}|${nextRoom.name}|${playersFp}|${nextRoom.messages.length}:${msgsFp}|${gType}:${gId}:${gamePhaseFp}:${gVer}|${tdsFp}`;
 
       const nowMs = Date.now();
       const structureChanged = structuralFp !== activeRoomFingerprintRef.current;
@@ -503,7 +559,8 @@ export default function App() {
   const isChatCurrentlyVisible = useCallback((room: RoomClientState | null): boolean => {
     if (!room) return false;
     if (!room.activeGame) return true; // Lobby Center Stage displays chat
-    const isDesktop = typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
+    const minDesktopW = tdsTheaterModeRef.current && room.activeGame.type === 'tds' ? 640 : 1024;
+    const isDesktop = typeof window !== 'undefined' ? window.innerWidth >= minDesktopW : true;
     if (isDesktop) {
       return inGameTabRef.current === 'chat';
     }
@@ -603,6 +660,21 @@ export default function App() {
       setInGameUnreadChat(0);
     }
   }, [inGameRightTab, mobileRightOpen, currentRoom?.activeGame, isWindowFocused, currentRoom, isChatCurrentlyVisible]);
+
+  // Auto-exit TDS theater mode when game ends or switches away from TDS
+  useEffect(() => {
+    if (!currentRoom || currentRoom.activeGame?.type !== 'tds') {
+      setTdsTheaterMode(false);
+    }
+  }, [currentRoom]);
+
+  const handleTdsTheaterModeChange = useCallback((active: boolean) => {
+    setTdsTheaterMode(active);
+    if (active) {
+      setInGameRightTab('chat');
+      setInGameUnreadChat(0);
+    }
+  }, []);
 
   const refreshPublicRooms = useCallback(async () => {
     if (isSyncingPublicRef.current) return;
@@ -898,7 +970,7 @@ export default function App() {
       const hidden = typeof document !== 'undefined' && document.hidden;
       if (hidden) return 3500;
       const gType = roomRef.current?.activeGame?.type;
-      if (gType === 'pico' || gType === 'farm' || gType === 'badminton' || gType === 'brawl') {
+      if (gType === 'badminton' || gType === 'tds') {
         return 120;
       }
       if (Date.now() < burstUntilRef.current) {
@@ -1466,32 +1538,6 @@ export default function App() {
       );
     }
 
-    if (g.type === 'pico') {
-      return (
-        <PicoGame
-          key={`${currentRoom.id}:pico`}
-          latestRoomRef={roomRef}
-          myId={profile.id}
-          onAction={runArcadeAction}
-          onRematch={handleRematch}
-          onEndGame={handleEndGame}
-        />
-      );
-    }
-
-    if (g.type === 'farm') {
-      return (
-        <FarmGame
-          key={`${currentRoom.id}:farm`}
-          latestRoomRef={roomRef}
-          myId={profile.id}
-          onAction={runArcadeAction}
-          onRematch={handleRematch}
-          onEndGame={handleEndGame}
-        />
-      );
-    }
-
     if (g.type === 'badminton') {
       return (
         <BadmintonGame
@@ -1505,15 +1551,16 @@ export default function App() {
       );
     }
 
-    if (g.type === 'brawl') {
+    if (g.type === 'tds') {
       return (
-        <BrawlGame
-          key={`${currentRoom.id}:brawl`}
+        <TdsGame
+          key={`${currentRoom.id}:tds`}
           latestRoomRef={roomRef}
           myId={profile.id}
           onAction={runArcadeAction}
           onRematch={handleRematch}
           onEndGame={handleEndGame}
+          onTheaterModeChange={handleTdsTheaterModeChange}
         />
       );
     }
@@ -1526,16 +1573,27 @@ export default function App() {
     0
   );
 
+  const isTdsTheater = tdsTheaterMode && currentRoom?.activeGame?.type === 'tds';
+
   return (
     <div
       className={`h-dvh w-screen overflow-hidden flex flex-col bg-[#1e1f22] text-zinc-100 ${
         lowSpecMode ? 'low-spec-mode' : ''
       }`}
     >
-      {/* Main 3-Column Discord Layout */}
-      <div className="flex-1 flex min-h-0 relative">
+      {/* Main 3-Column Discord Layout (or 2-Column Theater Fullscreen keeping Right Chat Sidebar open) */}
+      <div
+        className={
+          isTdsTheater
+            ? 'fixed inset-0 z-50 flex flex-row bg-[#1e1f22]'
+            : 'flex-1 flex min-h-0 relative'
+        }
+      >
         {/* Left Sidebar Desktop */}
-        <div className="hidden lg:block w-72 shrink-0 h-full">
+        <div
+          key="layout-left"
+          className={isTdsTheater ? 'hidden' : 'hidden lg:block w-72 shrink-0 h-full'}
+        >
           <LeftSidebar
             profile={profile}
             publicRooms={publicRooms}
@@ -1555,7 +1613,13 @@ export default function App() {
         </div>
 
         {/* Center Column with Persistent Top Channel Bar (Desktop + Mobile) */}
-        <div className="flex-1 min-w-0 h-full flex flex-col bg-[#313338]">
+        <div
+          key="layout-center"
+          className={`flex-1 min-w-0 h-full flex flex-col ${
+            isTdsTheater ? 'bg-[#1e1f22]' : 'bg-[#313338]'
+          }`}
+        >
+          {!isTdsTheater && (
           <header className="h-14 px-3 sm:px-5 border-b border-white/7 bg-[#2b2d31] flex items-center justify-between gap-3 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
               <button
@@ -1713,6 +1777,7 @@ export default function App() {
               )}
             </div>
           </header>
+          )}
 
           <main className="flex-1 min-h-0 flex flex-col">
             {renderCenterStage()}
@@ -1721,7 +1786,14 @@ export default function App() {
 
         {/* Right Sidebar Desktop (Members in Lobby / Chat+Members Drawer In-Game) */}
         {currentRoom && (
-          <div className="hidden lg:block w-80 shrink-0 h-full">
+          <div
+            key="layout-right"
+            className={
+              isTdsTheater
+                ? 'hidden sm:block w-72 lg:w-80 shrink-0 h-full'
+                : 'hidden lg:block w-80 shrink-0 h-full'
+            }
+          >
             <RightSidebar
               room={currentRoom}
               myId={profile.id}

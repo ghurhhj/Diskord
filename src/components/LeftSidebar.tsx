@@ -281,10 +281,10 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                 ? '📞'
                 : room.activeGameType === 'bomb'
                 ? '💣'
-                : room.activeGameType === 'pico'
-                ? '🐱'
-                : room.activeGameType === 'farm'
-                ? '🌾'
+                : room.activeGameType === 'badminton'
+                ? '🏸'
+                : room.activeGameType === 'tds'
+                ? '🛡️'
                 : '#';
 
             return (

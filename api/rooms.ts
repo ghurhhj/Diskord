@@ -12,10 +12,8 @@ export type GameType =
   | 'mafia'
   | 'catchmind'
   | 'bomb'
-  | 'pico'
-  | 'farm'
   | 'badminton'
-  | 'brawl';
+  | 'tds';
 
 export interface UserProfile {
   id: string;
@@ -361,143 +359,6 @@ export interface BombState {
   nextBotAnswerAt?: number;
 }
 
-/* ==================== 10. PICO PARK CO-OP (10 STAGES) ==================== */
-export interface PicoPlayerState {
-  id: string;
-  color: string;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  facing: 1 | -1;
-  onGround: boolean;
-  alive: boolean;
-  enteredDoor: boolean;
-  updatedAt: number;
-}
-
-export interface PicoCrateState {
-  id: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  requiredPlayers: number;
-}
-
-export interface PicoEnemyState {
-  id: string;
-  x: number;
-  y: number;
-  vx: number;
-  minX: number;
-  maxX: number;
-}
-
-export interface PicoState {
-  id?: string;
-  stateVersion?: number;
-  updatedAt?: number;
-  type: 'pico';
-  stage: number;
-  totalStages: number;
-  stageAttempt: number;
-  phase: 'ACTIVE' | 'STAGE_CLEAR' | 'GAME_END';
-  phaseEndsAt?: number;
-  players: Record<string, PicoPlayerState>;
-  crates: PicoCrateState[];
-  switches: Record<string, boolean>;
-  switchLatchUntil?: Record<string, number>;
-  lifts: Record<string, number>;
-  bridges: Record<string, number>;
-  crumbleTriggeredAt: Record<string, number>;
-  seesawAngle: number;
-  enemies: PicoEnemyState[];
-  keyPickedUpBy: string | null;
-  doorUnlocked: boolean;
-  winReason: string | null;
-  tickSeq: number;
-}
-
-/* ==================== 11. CO-OP FARM (다함께 농장) ==================== */
-export type FarmCropType = 'wheat' | 'carrot' | 'strawberry' | 'corn' | 'watermelon' | 'pumpkin';
-export type FarmProductType = 'egg' | 'milk';
-export type FarmDishType = 'bread' | 'soup' | 'cake' | 'juice' | 'pie';
-
-export interface FarmCargoItem {
-  category: 'crop' | 'product' | 'dish';
-  item: FarmCropType | FarmProductType | FarmDishType;
-  golden?: boolean;
-}
-
-export type FarmCarryingItem =
-  | { kind: 'seed'; crop: FarmCropType; count: number }
-  | { kind: 'water'; charges: number }
-  | { kind: 'basket'; items: FarmCargoItem[] }
-  | null;
-
-export interface FarmPlotState {
-  id: number;
-  x: number;
-  y: number;
-  unlocked: boolean;
-  crop: FarmCropType | null;
-  progress: number;
-  watered: boolean;
-  ready: boolean;
-  golden?: boolean;
-}
-
-export interface FarmAnimalPenState {
-  unlocked: boolean;
-  progress: number;
-  ready: boolean;
-  fedBoostUntil: number;
-}
-
-export interface FarmWeatherEvent {
-  kind: 'rain' | 'sunshine';
-  label: string;
-  endsAt: number;
-}
-
-export interface FarmPlayerState {
-  id: string;
-  color: string;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  facing: 1 | -1;
-  carrying: FarmCarryingItem;
-  updatedAt: number;
-}
-
-export interface FarmState {
-  id?: string;
-  stateVersion?: number;
-  updatedAt?: number;
-  type: 'farm';
-  gold: number;
-  totalHarvested: number;
-  totalCrafted: number;
-  milestoneLevel: number;
-  plotLevel: number;
-  seedLevel: number;
-  sprinklerLevel: number;
-  cartLevel: number;
-  bootLevel: number;
-  coop: FarmAnimalPenState;
-  barn: FarmAnimalPenState;
-  kitchenSlots: FarmCargoItem[];
-  activeEvent: FarmWeatherEvent | null;
-  nextEventAt: number;
-  lastSprinklerAt: number;
-  players: Record<string, FarmPlayerState>;
-  plots: FarmPlotState[];
-  tickSeq: number;
-}
-
 export interface BadmintonPlayerState {
   id: string;
   side: 1 | 2;
@@ -545,83 +406,103 @@ export interface BadmintonState {
   startedAt?: number;
 }
 
-export type BrawlAttackKind = 'combo1' | 'combo2' | 'combo3' | 'special';
+/* ==================== 14. PIXEL TDS (픽셀 디펜스 시뮬레이터) ==================== */
+export type TdsTowerId =
+  | 'guinea'
+  | 'spaniel'
+  | 'ostrich'
+  | 'dohyun'
+  | 'woobin'
+  | 'gibeom'
+  | 'siyoon';
 
-export type BrawlActionKind =
-  | 'idle'
-  | 'walk'
-  | 'jump'
-  | 'guard'
-  | 'combo1'
-  | 'combo2'
-  | 'combo3'
-  | 'special'
-  | 'hurt'
-  | 'ko';
+export type TdsMapId = 'meadow' | 'desert' | 'snow' | 'neon' | 'forest';
 
-export interface BrawlFighterState {
-  id: string;
-  side: 1 | 2;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  facing: 1 | -1;
-  hp: number;
-  energy: number;
-  guarding: boolean;
-  action: BrawlActionKind;
-  actionSeq: number;
+export type TdsTargetMode = 'first' | 'strong' | 'last';
+export type TdsDifficulty = 'easy' | 'normal' | 'hard' | 'nightmare';
+export type TdsPhase =
+  | 'LOBBY'
+  | 'MAP_VOTE'
+  | 'DIFF_VOTE'
+  | 'PLAYING'
+  | 'VICTORY'
+  | 'DEFEAT';
+
+export interface TdsPlayerProgress {
+  coins: number;
+  unlockedTowers: TdsTowerId[];
+  equippedDeck: TdsTowerId[];
+  version: number;
   updatedAt: number;
 }
 
-export interface BrawlProjectileState {
+export interface TdsPlacedTower {
   id: string;
-  ownerSide: 1 | 2;
+  ownerId: string;
+  towerId: TdsTowerId;
   x: number;
   y: number;
-  vx: number;
-  createdAt: number;
+  level: number;
+  totalSpent: number;
+  targetMode: TdsTargetMode;
+  totalDamage: number;
+  lastShotAt?: number;
 }
 
-export interface BrawlHitEvent {
-  hitSeq: number;
-  attackerSide: 1 | 2;
-  victimSide: 1 | 2;
-  kind: BrawlAttackKind;
-  damage: number;
-  blocked: boolean;
-  isHeavy: boolean;
+export type TdsEnemyKind = 'normal' | 'fast' | 'hidden' | 'armored' | 'tank' | 'boss';
+
+export interface TdsEnemyState {
+  id: string;
+  kind: TdsEnemyKind;
+  lane?: number;
   x: number;
   y: number;
-  knockVx: number;
-  knockVy: number;
-  timestamp: number;
+  wpIdx: number;
+  hp: number;
+  maxHp: number;
+  speed: number;
+  armor: number;
+  hidden: boolean;
+  revealedUntil: number;
+  slowUntil: number;
+  slowFactor: number;
+  stunUntil: number;
+  stunImmuneUntil: number;
+  burnUntil: number;
+  burnDps: number;
+  reward: number;
+  distanceTraveled: number;
 }
 
-export interface BrawlState {
+export interface TdsState {
   id?: string;
   stateVersion?: number;
   updatedAt?: number;
-  type: 'brawl';
-  p1Id: string;
-  p2Id: string;
-  p2IsBot: boolean;
-  roundNumber: number;
-  roundSeq: number;
-  wins1: number;
-  wins2: number;
-  targetWins: number;
-  phase: 'ROUND_INTRO' | 'FIGHT' | 'ROUND_END' | 'ENDED';
+  type: 'tds';
+  phase: TdsPhase;
   phaseEndsAt?: number;
+  mapChoices: TdsMapId[];
+  mapVotes: Record<string, TdsMapId>;
+  selectedMap: TdsMapId;
+  diffVotes: Record<string, TdsDifficulty>;
+  difficulty: TdsDifficulty;
+  maxWaves: number;
+  wave: number;
+  waveStatus: 'PREP' | 'ACTIVE';
+  wavePrepEndsAt?: number;
+  baseHp: number;
+  maxBaseHp: number;
+  speedMultiplier: 1 | 2;
+  cashByPlayer: Record<string, number>;
+  damageByPlayer: Record<string, number>;
+  killsByPlayer: Record<string, number>;
+  towers: TdsPlacedTower[];
+  enemies: TdsEnemyState[];
   lastBanner: string | null;
-  winnerId: string | null;
-  winReason: string | null;
-  p1: BrawlFighterState;
-  p2: BrawlFighterState;
-  projectiles: BrawlProjectileState[];
-  lastHit: BrawlHitEvent | null;
-  lastEnergyTickAt?: number;
+  lastRewardCoins?: number;
+  rewardsGranted?: boolean;
+  simSeq: number;
+  waypointOverrides?: Partial<Record<TdsMapId, Array<Array<{ x: number; y: number }>>>>;
   startedAt?: number;
 }
 
@@ -633,10 +514,8 @@ export type ActiveGameState =
   | MafiaState
   | CatchMindState
   | BombState
-  | PicoState
-  | FarmState
   | BadmintonState
-  | BrawlState;
+  | TdsState;
 
 export interface RoomMessagePreview {
   id: string;
@@ -676,6 +555,7 @@ export interface RoomClientState {
   deletedMessageIds?: string[];
   activeGame: ActiveGameState | null;
   closedGameIds?: string[];
+  tdsProgress?: Record<string, TdsPlayerProgress>;
   createdAt: number;
   serverNow?: number;
 }
@@ -3582,20 +3462,6 @@ interface InternalGarticExtras {
   drafts: Record<string, { text?: string; strokes?: DrawStroke[]; submitted: boolean }>;
 }
 
-interface InternalPicoExtras {
-  lastTickAt: number;
-  latchedBridges: Record<string, boolean>;
-  vaultOpened: boolean;
-}
-
-interface InternalFarmExtras {
-  lastTickAt: number;
-}
-
-interface InternalBrawlExtras {
-  processedHitIds: string[];
-}
-
 interface InternalRoom {
   id: string;
   name: string;
@@ -3614,9 +3480,7 @@ interface InternalRoom {
   wordChainExtras?: InternalWordChainExtras;
   liarExtras?: InternalLiarExtras;
   garticExtras?: InternalGarticExtras;
-  picoExtras?: InternalPicoExtras;
-  farmExtras?: InternalFarmExtras;
-  brawlExtras?: InternalBrawlExtras;
+  tdsProgress?: Record<string, TdsPlayerProgress>;
   kickedIds?: string[];
   deletedMessageIds?: string[];
   closedGameIds?: string[];
@@ -3945,14 +3809,10 @@ function getGameLabel(type: GameType | null): string {
       return '📞 갈틱폰 릴레이';
     case 'bomb':
       return '💣 폭탄 돌리기';
-    case 'pico':
-      return '🐱 피코 파크';
-    case 'farm':
-      return '🌾 다함께 농장';
     case 'badminton':
       return '🏸 스틱맨 배드민턴';
-    case 'brawl':
-      return '🥊 스틱맨 격투 배틀';
+    case 'tds':
+      return '🛡️ 픽셀 디펜스 시뮬레이터';
     default:
       return '대기실';
   }
@@ -3992,9 +3852,6 @@ function pruneInactivePlayers(room: InternalRoom, now: number): number {
     room.wordChainExtras = undefined;
     room.liarExtras = undefined;
     room.garticExtras = undefined;
-    room.picoExtras = undefined;
-    room.farmExtras = undefined;
-    room.brawlExtras = undefined;
     return 0;
   }
 
@@ -4668,1163 +4525,6 @@ function initBomb(room: InternalRoom) {
   };
 }
 
-/* ==================== 10. PICO PARK CO-OP ENGINE (10 STAGES) ==================== */
-const PICO_CAT_W = 28;
-const PICO_CAT_H = 30;
-const PICO_CAT_COLORS = [
-  '#fb923c',
-  '#22d3ee',
-  '#f472b6',
-  '#a3e635',
-  '#facc15',
-  '#a78bfa',
-  '#f87171',
-  '#60a5fa',
-];
-
-interface ServerPicoStageMeta {
-  stage: number;
-  spawns: Array<{ x: number; y: number }>;
-  switches: Array<{ id: string; x: number; y: number; w: number; h: number }>;
-  lifts: Array<{ id: string; controlledBy: string[] }>;
-  bridges: Array<{ id: string; requiredSwitches: string[]; mode: 'all_latch' | 'any_hold' }>;
-  crates: Array<{ id: string; x: number; y: number; w: number; h: number; requiredPlayers: number; minX: number; maxX: number }>;
-  seesaw: { cx: number; cy: number; halfLen: number } | null;
-  enemies: Array<{ id: string; x: number; y: number; minX: number; maxX: number; speed: number }>;
-  keyVaultSwitches?: string[];
-  doorPos: { x: number; y: number; w: number; h: number };
-}
-
-const PICO_STAGE_META: ServerPicoStageMeta[] = [
-  {
-    stage: 1,
-    spawns: [{ x: 52, y: 444 }, { x: 94, y: 444 }, { x: 136, y: 444 }, { x: 178, y: 444 }],
-    switches: [],
-    lifts: [],
-    bridges: [],
-    crates: [],
-    seesaw: null,
-    enemies: [],
-    doorPos: { x: 875, y: 424, w: 44, h: 56 },
-  },
-  {
-    stage: 2,
-    spawns: [{ x: 45, y: 444 }, { x: 92, y: 444 }, { x: 139, y: 444 }, { x: 186, y: 444 }],
-    switches: [
-      { id: 's1', x: 112, y: 378, w: 46, h: 12 },
-      { id: 's2', x: 468, y: 378, w: 46, h: 12 },
-    ],
-    lifts: [],
-    bridges: [{ id: 'b_main', requiredSwitches: ['s1', 's2'], mode: 'all_latch' }],
-    crates: [],
-    seesaw: null,
-    enemies: [],
-    doorPos: { x: 875, y: 424, w: 44, h: 56 },
-  },
-  {
-    stage: 3,
-    spawns: [{ x: 44, y: 444 }, { x: 88, y: 444 }, { x: 132, y: 444 }, { x: 176, y: 444 }],
-    switches: [],
-    lifts: [],
-    bridges: [],
-    crates: [{ id: 'crate1', x: 270, y: 410, w: 70, h: 70, requiredPlayers: 2, minX: 20, maxX: 525 }],
-    seesaw: null,
-    enemies: [],
-    doorPos: { x: 875, y: 424, w: 44, h: 56 },
-  },
-  {
-    stage: 4,
-    spawns: [{ x: 38, y: 444 }, { x: 76, y: 444 }, { x: 114, y: 444 }, { x: 152, y: 444 }],
-    switches: [
-      { id: 's1', x: 170, y: 468, w: 48, h: 12 },
-      { id: 's2', x: 745, y: 468, w: 48, h: 12 },
-    ],
-    lifts: [],
-    bridges: [
-      { id: 'b_left', requiredSwitches: ['s1', 's2'], mode: 'any_hold' },
-      { id: 'b_right', requiredSwitches: ['s1', 's2'], mode: 'any_hold' },
-    ],
-    crates: [],
-    seesaw: null,
-    enemies: [],
-    doorPos: { x: 892, y: 424, w: 44, h: 56 },
-  },
-  {
-    stage: 5,
-    spawns: [{ x: 38, y: 444 }, { x: 80, y: 444 }, { x: 185, y: 444 }, { x: 225, y: 444 }],
-    switches: [
-      { id: 'b_bot', x: 112, y: 468, w: 50, h: 12 },
-      { id: 'b_top', x: 468, y: 243, w: 50, h: 12 },
-    ],
-    lifts: [
-      { id: 'lift1', controlledBy: ['b_bot', 'b_top'] },
-      { id: 'lift2', controlledBy: ['b_top'] },
-    ],
-    bridges: [],
-    crates: [],
-    seesaw: null,
-    enemies: [],
-    doorPos: { x: 878, y: 424, w: 44, h: 56 },
-  },
-  {
-    stage: 6,
-    spawns: [{ x: 34, y: 444 }, { x: 68, y: 444 }, { x: 102, y: 444 }, { x: 136, y: 444 }],
-    switches: [],
-    lifts: [],
-    bridges: [],
-    crates: [],
-    seesaw: null,
-    enemies: [],
-    doorPos: { x: 882, y: 424, w: 44, h: 56 },
-  },
-  {
-    stage: 7,
-    spawns: [{ x: 42, y: 444 }, { x: 86, y: 444 }, { x: 130, y: 444 }, { x: 174, y: 444 }],
-    switches: [
-      { id: 's1', x: 395, y: 468, w: 48, h: 12 },
-      { id: 's2', x: 685, y: 328, w: 48, h: 12 },
-      { id: 's2_exit', x: 800, y: 468, w: 48, h: 12 },
-    ],
-    lifts: [],
-    bridges: [
-      { id: 'gate1', requiredSwitches: ['s1'], mode: 'any_hold' },
-      { id: 'gate2', requiredSwitches: ['s2', 's2_exit'], mode: 'any_hold' },
-    ],
-    crates: [],
-    seesaw: null,
-    enemies: [
-      { id: 'e1', x: 300, y: 172, minX: 190, maxX: 700, speed: 68 },
-      { id: 'e2', x: 560, y: 312, minX: 220, maxX: 640, speed: 64 },
-    ],
-    doorPos: { x: 888, y: 424, w: 44, h: 56 },
-  },
-  {
-    stage: 8,
-    spawns: [{ x: 42, y: 444 }, { x: 86, y: 444 }, { x: 130, y: 444 }, { x: 174, y: 444 }],
-    switches: [],
-    lifts: [],
-    bridges: [],
-    crates: [],
-    seesaw: { cx: 478, cy: 424, halfLen: 175 },
-    enemies: [],
-    doorPos: { x: 878, y: 424, w: 44, h: 56 },
-  },
-  {
-    stage: 9,
-    spawns: [{ x: 250, y: 444 }, { x: 310, y: 444 }, { x: 640, y: 444 }, { x: 700, y: 444 }],
-    switches: [
-      { id: 'red', x: 86, y: 303, w: 46, h: 12 },
-      { id: 'blue', x: 457, y: 468, w: 46, h: 12 },
-      { id: 'green', x: 825, y: 303, w: 46, h: 12 },
-    ],
-    lifts: [],
-    bridges: [],
-    crates: [],
-    seesaw: null,
-    enemies: [],
-    keyVaultSwitches: ['red', 'blue', 'green'],
-    doorPos: { x: 885, y: 424, w: 44, h: 56 },
-  },
-  {
-    stage: 10,
-    spawns: [{ x: 26, y: 444 }, { x: 58, y: 444 }, { x: 90, y: 444 }, { x: 122, y: 444 }],
-    switches: [
-      { id: 's1', x: 616, y: 323, w: 44, h: 12 },
-      { id: 's2', x: 706, y: 323, w: 44, h: 12 },
-    ],
-    lifts: [],
-    bridges: [{ id: 'citadel_step', requiredSwitches: ['s1', 's2'], mode: 'all_latch' }],
-    crates: [{ id: 'crate10', x: 372, y: 414, w: 66, h: 66, requiredPlayers: 2, minX: 345, maxX: 500 }],
-    seesaw: { cx: 248, cy: 438, halfLen: 88 },
-    enemies: [{ id: 'e10', x: 660, y: 192, minX: 605, maxX: 800, speed: 68 }],
-    doorPos: { x: 886, y: 424, w: 44, h: 56 },
-  },
-];
-
-function getServerPicoMeta(stageNum: number): ServerPicoStageMeta {
-  const idx = Math.max(0, Math.min(PICO_STAGE_META.length - 1, Math.floor(stageNum) - 1));
-  return PICO_STAGE_META[idx];
-}
-
-function startPicoStage(room: InternalRoom, g: PicoState, stageNum: number, now: number) {
-  const meta = getServerPicoMeta(stageNum);
-  const pStates: Record<string, PicoPlayerState> = {};
-  room.players.forEach((p, idx) => {
-    const sp = meta.spawns[idx % meta.spawns.length] ?? meta.spawns[0];
-    pStates[p.id] = {
-      id: p.id,
-      color: PICO_CAT_COLORS[idx % PICO_CAT_COLORS.length],
-      x: sp.x,
-      y: sp.y,
-      vx: 0,
-      vy: 0,
-      facing: 1,
-      onGround: true,
-      alive: true,
-      enteredDoor: false,
-      updatedAt: now,
-    };
-  });
-
-  const switches: Record<string, boolean> = {};
-  for (const sw of meta.switches) switches[sw.id] = false;
-
-  const lifts: Record<string, number> = {};
-  for (const l of meta.lifts) lifts[l.id] = 0;
-
-  const bridges: Record<string, number> = {};
-  for (const b of meta.bridges) bridges[b.id] = 0;
-
-  g.stage = meta.stage;
-  g.stageAttempt += 1;
-  g.phase = 'ACTIVE';
-  g.phaseEndsAt = undefined;
-  g.players = pStates;
-  g.crates = meta.crates.map((c) => ({
-    id: c.id,
-    x: c.x,
-    y: c.y,
-    w: c.w,
-    h: c.h,
-    requiredPlayers: c.requiredPlayers,
-  }));
-  g.switches = switches;
-  g.switchLatchUntil = {};
-  g.lifts = lifts;
-  g.bridges = bridges;
-  g.crumbleTriggeredAt = {};
-  g.seesawAngle = 0;
-  g.enemies = meta.enemies.map((e) => ({
-    id: e.id,
-    x: e.x,
-    y: e.y,
-    vx: e.speed,
-    minX: e.minX,
-    maxX: e.maxX,
-  }));
-  g.keyPickedUpBy = null;
-  g.doorUnlocked = false;
-  g.tickSeq += 1;
-  g.stateVersion = getGameStateVersion(g) + 1;
-  g.updatedAt = now;
-
-  room.picoExtras = {
-    lastTickAt: now,
-    latchedBridges: {},
-    vaultOpened: false,
-  };
-}
-
-function initPico(room: InternalRoom, initialStage = 1) {
-  const now = Date.now();
-  const state: PicoState = {
-    id: createGameSessionId('pico'),
-    stateVersion: 0,
-    updatedAt: now,
-    type: 'pico',
-    stage: initialStage,
-    totalStages: 10,
-    stageAttempt: 0,
-    phase: 'ACTIVE',
-    players: {},
-    crates: [],
-    switches: {},
-    switchLatchUntil: {},
-    lifts: {},
-    bridges: {},
-    crumbleTriggeredAt: {},
-    seesawAngle: 0,
-    enemies: [],
-    keyPickedUpBy: null,
-    doorUnlocked: false,
-    winReason: null,
-    tickSeq: 0,
-  };
-  startPicoStage(room, state, initialStage, now);
-  room.activeGame = state;
-}
-
-function tickPicoGame(room: InternalRoom, g: PicoState, now: number) {
-  if (g.phase === 'GAME_END') return;
-  if (g.phase === 'STAGE_CLEAR') {
-    if (now >= (g.phaseEndsAt ?? 0)) {
-      const nextStage = Math.min(g.totalStages, g.stage + 1);
-      startPicoStage(room, g, nextStage, now);
-    }
-    return;
-  }
-
-  if (!room.picoExtras) {
-    room.picoExtras = { lastTickAt: now, latchedBridges: {}, vaultOpened: false };
-  }
-  const extras = room.picoExtras;
-  const dt = Math.min(0.18, Math.max(0.01, (now - extras.lastTickAt) / 1000));
-  extras.lastTickAt = now;
-
-  const meta = getServerPicoMeta(g.stage);
-
-  // Ensure any newly joined players appear cleanly
-  room.players.forEach((p, idx) => {
-    if (!g.players[p.id]) {
-      const sp = meta.spawns[idx % meta.spawns.length] ?? meta.spawns[0];
-      g.players[p.id] = {
-        id: p.id,
-        color: PICO_CAT_COLORS[idx % PICO_CAT_COLORS.length],
-        x: sp.x,
-        y: sp.y,
-        vx: 0,
-        vy: 0,
-        facing: 1,
-        onGround: true,
-        alive: true,
-        enteredDoor: false,
-        updatedAt: now,
-      };
-    }
-  });
-
-  // 1. Patrol enemies
-  for (const en of g.enemies) {
-    en.x += en.vx * dt;
-    if (en.x <= en.minX) {
-      en.x = en.minX;
-      en.vx = Math.abs(en.vx);
-    } else if (en.x >= en.maxX) {
-      en.x = en.maxX;
-      en.vx = -Math.abs(en.vx);
-    }
-  }
-
-  // 2. Cooperative Test Bot AI so 1 human + Test Bots can play every stage!
-  const bots = room.players.filter((p) => p.isBot);
-  const firstHuman = room.players.find((p) => !p.isBot);
-  const humanState = firstHuman ? g.players[firstHuman.id] : undefined;
-
-  bots.forEach((bot, bIdx) => {
-    const bp = g.players[bot.id];
-    if (!bp || !bp.alive || bp.enteredDoor) return;
-
-    let targetX = bp.x;
-    let targetY = bp.y;
-
-    if (g.doorUnlocked) {
-      targetX = meta.doorPos.x + 8;
-      targetY = meta.doorPos.y + 20;
-    } else if (g.crates.length > 0 && g.crates[0].x < (meta.crates[0]?.maxX ?? 525) - 6) {
-      const c = g.crates[0];
-      targetX = c.x - PICO_CAT_W + 4;
-      targetY = c.y + c.h - PICO_CAT_H;
-    } else if (meta.switches.length > 0 && bIdx < meta.switches.length) {
-      const sw = meta.switches[bIdx];
-      targetX = sw.x + sw.w / 2 - PICO_CAT_W / 2;
-      targetY = sw.y - PICO_CAT_H;
-    } else if (meta.seesaw) {
-      targetX = meta.seesaw.cx - meta.seesaw.halfLen * 0.65;
-      targetY = meta.seesaw.cy - PICO_CAT_H;
-    } else if (humanState) {
-      targetX = Math.min(820, Math.max(40, humanState.x + (bIdx % 2 === 0 ? 34 : -34)));
-      targetY = humanState.y;
-    }
-
-    const dx = targetX - bp.x;
-    const step = 185 * dt;
-    if (Math.abs(dx) <= step) {
-      bp.x = targetX;
-      bp.vx = 0;
-    } else {
-      bp.vx = dx > 0 ? 185 : -185;
-      bp.facing = dx > 0 ? 1 : -1;
-      bp.x += Math.sign(dx) * step;
-    }
-    const dy = targetY - bp.y;
-    if (Math.abs(dy) <= step) {
-      bp.y = targetY;
-    } else {
-      bp.y += Math.sign(dy) * Math.min(Math.abs(dy), 170 * dt);
-    }
-    bp.onGround = true;
-    bp.updatedAt = now;
-
-    if (
-      g.doorUnlocked &&
-      Math.abs(bp.x - meta.doorPos.x) < 28 &&
-      Math.abs(bp.y + PICO_CAT_H - (meta.doorPos.y + meta.doorPos.h)) < 40
-    ) {
-      bp.enteredDoor = true;
-    }
-  });
-
-  // 3. Evaluate switches (strictly cooperative — no solo bypass)
-  const allCats = Object.values(g.players).filter((p) => p.alive && !p.enteredDoor);
-
-  for (const sw of meta.switches) {
-    const overlapping = allCats.some(
-      (c) =>
-        c.x < sw.x + sw.w + 4 &&
-        c.x + PICO_CAT_W > sw.x - 4 &&
-        c.y < sw.y + sw.h + 8 &&
-        c.y + PICO_CAT_H > sw.y - 8
-    );
-    g.switches[sw.id] = overlapping;
-  }
-
-  // 4. Evaluate bridges & lifts & vault
-  for (const b of meta.bridges) {
-    const allReq = b.requiredSwitches.every((sid) => g.switches[sid]);
-    const anyReq = b.requiredSwitches.some((sid) => g.switches[sid]);
-    if (b.mode === 'all_latch') {
-      if (allReq) extras.latchedBridges[b.id] = true;
-      g.bridges[b.id] = extras.latchedBridges[b.id] ? 1 : 0;
-    } else {
-      g.bridges[b.id] = anyReq ? 1 : 0;
-    }
-  }
-
-  for (const l of meta.lifts) {
-    const active = l.controlledBy.some((sid) => g.switches[sid]);
-    const cur = g.lifts[l.id] ?? 0;
-    g.lifts[l.id] = active ? Math.min(1, cur + dt * 0.65) : cur;
-  }
-
-  if (meta.keyVaultSwitches && meta.keyVaultSwitches.every((sid) => g.switches[sid])) {
-    extras.vaultOpened = true;
-  }
-
-  // 5. Evaluate seesaw
-  if (meta.seesaw) {
-    let torque = 0;
-    for (const c of allCats) {
-      const cx = c.x + PICO_CAT_W / 2;
-      const dx = cx - meta.seesaw.cx;
-      if (
-        Math.abs(dx) <= meta.seesaw.halfLen + 14 &&
-        c.y + PICO_CAT_H <= meta.seesaw.cy + 90 &&
-        c.y >= meta.seesaw.cy - 140
-      ) {
-        torque += dx / meta.seesaw.halfLen;
-      }
-    }
-    g.seesawAngle = Math.max(-0.34, Math.min(0.34, torque * 0.34));
-  }
-
-  // 6. Evaluate [2명] co-op crates
-  const totalPlayers = Math.max(1, Object.keys(g.players).length);
-  for (const crate of g.crates) {
-    const cMeta = meta.crates.find((m) => m.id === crate.id);
-    if (!cMeta) continue;
-    let pushLeft = 0;
-    let pushRight = 0;
-    for (const c of allCats) {
-      if (c.y + PICO_CAT_H <= crate.y + 8 || c.y >= crate.y + crate.h) continue;
-      if (c.x + PICO_CAT_W >= crate.x - 16 && c.x + PICO_CAT_W <= crate.x + 18) {
-        pushRight += 1;
-      } else if (c.x <= crate.x + crate.w + 16 && c.x >= crate.x + crate.w - 18) {
-        pushLeft += 1;
-      }
-    }
-    const req = Math.min(crate.requiredPlayers, totalPlayers);
-    if (pushRight >= req && pushRight > pushLeft) {
-      crate.x = Math.min(cMeta.maxX, crate.x + 98 * dt);
-    } else if (pushLeft >= req && pushLeft > pushRight) {
-      crate.x = Math.max(cMeta.minX, crate.x - 98 * dt);
-    }
-  }
-
-  // 7. Check if ALL alive players have entered unlocked EXIT door
-  const alivePlayers = Object.values(g.players).filter((p) => p.alive);
-  if (g.doorUnlocked && alivePlayers.length > 0 && alivePlayers.every((p) => p.enteredDoor)) {
-    if (g.stage >= g.totalStages) {
-      g.phase = 'GAME_END';
-      g.winReason = '축하합니다! 팀원 모두가 피코 파크 10스테이지를 함께 정복했습니다!';
-      pushMessage(room, {
-        type: 'system',
-        senderId: 'system',
-        senderName: '피코 파크',
-        content: `🏆 ${g.winReason}`,
-      });
-    } else {
-      g.phase = 'STAGE_CLEAR';
-      g.phaseEndsAt = now + 2200;
-      pushMessage(room, {
-        type: 'system',
-        senderId: 'system',
-        senderName: '피코 파크',
-        content: `🐱 스테이지 ${g.stage} 클리어! 다음 스테이지로 이동합니다.`,
-      });
-    }
-  }
-
-  g.tickSeq += 1;
-  g.stateVersion = getGameStateVersion(g) + 1;
-  g.updatedAt = now;
-}
-
-/* ==================== 11. CO-OP FARM SERVER ENGINE (EXPANDED) ==================== */
-const FARM_WORLD_W = 960;
-const FARM_WORLD_H = 540;
-const FARM_CAT_SIZE = 30;
-const FARM_PLOT_SIZE = 66;
-const FARM_PLOT_START_X = 114;
-const FARM_PLOT_START_Y = 186;
-const FARM_PLOT_STEP = 92;
-
-const FARM_CROPS: Record<
-  FarmCropType,
-  { label: string; unlockLevel: number; growSec: number; sellGold: number; x: number; y: number }
-> = {
-  wheat: { label: '밀', unlockLevel: 1, growSec: 5, sellGold: 12, x: 68, y: 74 },
-  carrot: { label: '당근', unlockLevel: 2, growSec: 6, sellGold: 22, x: 142, y: 74 },
-  strawberry: { label: '딸기', unlockLevel: 3, growSec: 7, sellGold: 36, x: 216, y: 74 },
-  corn: { label: '옥수수', unlockLevel: 4, growSec: 9, sellGold: 56, x: 290, y: 74 },
-  watermelon: { label: '수박', unlockLevel: 5, growSec: 11, sellGold: 85, x: 364, y: 74 },
-  pumpkin: { label: '황금 호박', unlockLevel: 6, growSec: 13, sellGold: 135, x: 438, y: 74 },
-};
-
-const FARM_PRODUCT_META: Record<FarmProductType, { label: string; sellGold: number }> = {
-  egg: { label: '달걀', sellGold: 45 },
-  milk: { label: '우유', sellGold: 75 },
-};
-
-const FARM_DISH_RECIPES: Array<{
-  dish: FarmDishType;
-  label: string;
-  ingredients: Array<FarmCropType | FarmProductType>;
-  sellGold: number;
-}> = [
-  { dish: 'pie', label: '호박파이', ingredients: ['pumpkin'], sellGold: 1080 },
-  { dish: 'cake', label: '딸기케이크', ingredients: ['strawberry', 'milk'], sellGold: 555 },
-  { dish: 'juice', label: '과일콘주스', ingredients: ['corn', 'watermelon'], sellGold: 495 },
-  { dish: 'soup', label: '당근수프', ingredients: ['carrot', 'milk'], sellGold: 290 },
-  { dish: 'bread', label: '빵', ingredients: ['wheat', 'egg'], sellGold: 170 },
-];
-
-const FARM_WELL_POS = { x: 526, y: 74 };
-const FARM_COOP_POS = { x: 614, y: 74 };
-const FARM_BARN_POS = { x: 702, y: 74 };
-const FARM_KITCHEN_POS = { x: 794, y: 74 };
-const FARM_BIN_POS = { x: 888, y: 74 };
-
-const FARM_PLOT_COSTS = [0, 60, 180];
-const FARM_SEED_COSTS = [0, 40, 95, 175, 290, 450];
-const FARM_SPRINKLER_COSTS = [100, 240, 450];
-const FARM_CART_COSTS = [70, 200];
-const FARM_BOOT_COSTS = [45, 120, 260];
-const FARM_COOP_COST = 80;
-const FARM_BARN_COST = 180;
-
-const FARM_MILESTONE_NAMES = [
-  'Lv.1: 첫 수확 (수확 5회)',
-  'Lv.2: 당근 농원 (당근 · 수확 12회)',
-  'Lv.3: 수확 바구니 (바구니 Lv.1 · 수확 22회)',
-  'Lv.4: 꼬꼬 닭장 (닭장 · 수확 34회)',
-  'Lv.5: 달콤 제과 (딸기 · 요리 2회 · 수확 48회)',
-  'Lv.6: 넓은 들판 (밭 16칸 · 물주기 · 수확 65회)',
-  'Lv.7: 얼룩소 목장 (외양간 · 옥수수 · 수확 85회)',
-  'Lv.8: 수박 파티 (수박 · 요리 6회 · 수확 110회)',
-  'Lv.9: 스마트 농장 (24칸 · 물주기 Lv.2 · 수확 140회)',
-  'Lv.10: 전설 대농장 (호박 · 요리 12회 · 수확 180회)',
-];
-
-function getFarmBasketCapacity(g: FarmState): number {
-  return Math.min(3, 1 + (g.cartLevel ?? 0));
-}
-
-function getFarmCargoSellGold(c: FarmCargoItem): number {
-  let base = 12;
-  if (c.category === 'crop') {
-    base = FARM_CROPS[c.item as FarmCropType]?.sellGold ?? 12;
-  } else if (c.category === 'product') {
-    base = FARM_PRODUCT_META[c.item as FarmProductType]?.sellGold ?? 45;
-  } else {
-    base = FARM_DISH_RECIPES.find((r) => r.dish === c.item)?.sellGold ?? 170;
-  }
-  if (c.golden) {
-    return c.category === 'dish' ? Math.round(base * 1.5) : base * 3;
-  }
-  return base;
-}
-
-function addCargoToBasket(g: FarmState, fp: FarmPlayerState, item: FarmCargoItem): boolean {
-  const cap = getFarmBasketCapacity(g);
-  if (!fp.carrying) {
-    fp.carrying = { kind: 'basket', items: [item] };
-    return true;
-  }
-  if (fp.carrying.kind === 'basket' && fp.carrying.items.length < cap) {
-    fp.carrying.items.push(item);
-    return true;
-  }
-  return false;
-}
-
-function computeFarmMilestone(g: FarmState): number {
-  let lvl = 0;
-  if (g.totalHarvested >= 5) lvl = 1;
-  if (lvl >= 1 && g.seedLevel >= 2 && g.totalHarvested >= 12) lvl = 2;
-  if (lvl >= 2 && g.cartLevel >= 1 && g.totalHarvested >= 22) lvl = 3;
-  if (lvl >= 3 && g.coop.unlocked && g.totalHarvested >= 34) lvl = 4;
-  if (lvl >= 4 && g.seedLevel >= 3 && g.totalCrafted >= 2 && g.totalHarvested >= 48) lvl = 5;
-  if (lvl >= 5 && g.plotLevel >= 2 && g.sprinklerLevel >= 1 && g.totalHarvested >= 65) lvl = 6;
-  if (lvl >= 6 && g.barn.unlocked && g.seedLevel >= 4 && g.totalHarvested >= 85) lvl = 7;
-  if (lvl >= 7 && g.seedLevel >= 5 && g.totalCrafted >= 6 && g.totalHarvested >= 110) lvl = 8;
-  if (lvl >= 8 && g.plotLevel >= 3 && g.sprinklerLevel >= 2 && g.totalHarvested >= 140) lvl = 9;
-  if (lvl >= 9 && g.seedLevel >= 6 && g.totalCrafted >= 12 && g.totalHarvested >= 180) lvl = 10;
-  return lvl;
-}
-
-function initFarm(room: InternalRoom) {
-  const now = Date.now();
-  const plots: FarmPlotState[] = [];
-  for (let row = 0; row < 3; row++) {
-    for (let col = 0; col < 8; col++) {
-      const id = row * 8 + col;
-      plots.push({
-        id,
-        x: FARM_PLOT_START_X + col * FARM_PLOT_STEP,
-        y: FARM_PLOT_START_Y + row * FARM_PLOT_STEP,
-        unlocked: row === 0,
-        crop: null,
-        progress: 0,
-        watered: false,
-        ready: false,
-        golden: false,
-      });
-    }
-  }
-
-  const players: Record<string, FarmPlayerState> = {};
-  room.players.forEach((p, idx) => {
-    const col = idx % 4;
-    const row = Math.floor(idx / 4);
-    players[p.id] = {
-      id: p.id,
-      color: PICO_CAT_COLORS[idx % PICO_CAT_COLORS.length],
-      x: 240 + col * 130,
-      y: 472 - row * 40,
-      vx: 0,
-      vy: 0,
-      facing: 1,
-      carrying: null,
-      updatedAt: now,
-    };
-  });
-
-  const state: FarmState = {
-    id: createGameSessionId('farm'),
-    stateVersion: 1,
-    updatedAt: now,
-    type: 'farm',
-    gold: 0,
-    totalHarvested: 0,
-    totalCrafted: 0,
-    milestoneLevel: 0,
-    plotLevel: 1,
-    seedLevel: 1,
-    sprinklerLevel: 0,
-    cartLevel: 0,
-    bootLevel: 0,
-    coop: { unlocked: false, progress: 0, ready: false, fedBoostUntil: 0 },
-    barn: { unlocked: false, progress: 0, ready: false, fedBoostUntil: 0 },
-    kitchenSlots: [],
-    activeEvent: null,
-    nextEventAt: now + 28_000,
-    lastSprinklerAt: now,
-    players,
-    plots,
-    tickSeq: 0,
-  };
-
-  room.farmExtras = { lastTickAt: now };
-  room.activeGame = state;
-}
-
-function checkFarmMilestonesAndNotify(room: InternalRoom, g: FarmState) {
-  const nextLvl = computeFarmMilestone(g);
-  if (nextLvl > g.milestoneLevel) {
-    for (let m = g.milestoneLevel + 1; m <= nextLvl; m++) {
-      const title = FARM_MILESTONE_NAMES[m - 1] ?? `Lv.${m} 목표`;
-      pushMessage(room, {
-        type: 'system',
-        senderId: 'system',
-        senderName: '다함께 농장',
-        content: `🌾 농장 승급! [${title}]`,
-      });
-    }
-    g.milestoneLevel = nextLvl;
-  }
-}
-
-function tryCraftKitchenRecipe(
-  g: FarmState
-): { dish: FarmDishType; label: string; golden: boolean } | null {
-  for (const recipe of FARM_DISH_RECIPES) {
-    const matchedIndices: number[] = [];
-    for (const req of recipe.ingredients) {
-      const idx = g.kitchenSlots.findIndex(
-        (slot, i) => !matchedIndices.includes(i) && slot.item === req
-      );
-      if (idx === -1) break;
-      matchedIndices.push(idx);
-    }
-    if (matchedIndices.length === recipe.ingredients.length) {
-      const golden = matchedIndices.some((i) => g.kitchenSlots[i]?.golden);
-      const removeSet = new Set(matchedIndices);
-      g.kitchenSlots = g.kitchenSlots.filter((_, i) => !removeSet.has(i));
-      return { dish: recipe.dish, label: recipe.label, golden };
-    }
-  }
-  return null;
-}
-
-function performFarmInteractInternal(
-  room: InternalRoom,
-  g: FarmState,
-  fp: FarmPlayerState,
-  now: number
-): { ok: true; feedback?: string } | { ok: false; error: string } {
-  const cx = fp.x + FARM_CAT_SIZE / 2;
-  const cy = fp.y + FARM_CAT_SIZE / 2;
-  const INTERACT_RADIUS = 68;
-
-  type InteractCandidate =
-    | { kind: 'bin'; dist: number }
-    | { kind: 'kitchen'; dist: number }
-    | { kind: 'coop'; dist: number }
-    | { kind: 'barn'; dist: number }
-    | { kind: 'well'; dist: number }
-    | { kind: 'seed'; cropKey: FarmCropType; meta: (typeof FARM_CROPS)[FarmCropType]; dist: number }
-    | { kind: 'plot'; plot: FarmPlotState; dist: number };
-
-  const candidates: InteractCandidate[] = [];
-
-  const dBin = Math.hypot(cx - FARM_BIN_POS.x, cy - FARM_BIN_POS.y);
-  if (dBin <= INTERACT_RADIUS) candidates.push({ kind: 'bin', dist: dBin });
-
-  const dKitchen = Math.hypot(cx - FARM_KITCHEN_POS.x, cy - FARM_KITCHEN_POS.y);
-  if (dKitchen <= INTERACT_RADIUS) candidates.push({ kind: 'kitchen', dist: dKitchen });
-
-  const dCoop = Math.hypot(cx - FARM_COOP_POS.x, cy - FARM_COOP_POS.y);
-  if (dCoop <= INTERACT_RADIUS) candidates.push({ kind: 'coop', dist: dCoop });
-
-  const dBarn = Math.hypot(cx - FARM_BARN_POS.x, cy - FARM_BARN_POS.y);
-  if (dBarn <= INTERACT_RADIUS) candidates.push({ kind: 'barn', dist: dBarn });
-
-  const dWell = Math.hypot(cx - FARM_WELL_POS.x, cy - FARM_WELL_POS.y);
-  if (dWell <= INTERACT_RADIUS) candidates.push({ kind: 'well', dist: dWell });
-
-  for (const [cropKey, meta] of Object.entries(FARM_CROPS) as Array<
-    [FarmCropType, (typeof FARM_CROPS)[FarmCropType]]
-  >) {
-    const dSeed = Math.hypot(cx - meta.x, cy - meta.y);
-    if (dSeed <= INTERACT_RADIUS) {
-      candidates.push({ kind: 'seed', cropKey, meta, dist: dSeed });
-    }
-  }
-
-  for (const plot of g.plots) {
-    if (!plot.unlocked) continue;
-    const pcx = plot.x + FARM_PLOT_SIZE / 2;
-    const pcy = plot.y + FARM_PLOT_SIZE / 2;
-    const dPlot = Math.hypot(cx - pcx, cy - pcy);
-    if (dPlot <= INTERACT_RADIUS) {
-      candidates.push({ kind: 'plot', plot, dist: dPlot });
-    }
-  }
-
-  if (candidates.length === 0) {
-    fp.updatedAt = now;
-    return { ok: true };
-  }
-
-  // Always pick the single closest interactive station/crate/plot
-  candidates.sort((a, b) => a.dist - b.dist);
-  const target = candidates[0];
-
-  if (target.kind === 'bin') {
-    if (fp.carrying?.kind === 'basket' && fp.carrying.items.length > 0) {
-      let earned = 0;
-      for (const item of fp.carrying.items) {
-        earned += getFarmCargoSellGold(item);
-      }
-      g.gold += earned;
-      g.totalHarvested += fp.carrying.items.length;
-      fp.carrying = null;
-      fp.updatedAt = now;
-      checkFarmMilestonesAndNotify(room, g);
-      g.tickSeq += 1;
-      return { ok: true, feedback: `+${earned}G` };
-    }
-    fp.updatedAt = now;
-    return { ok: true };
-  }
-
-  if (target.kind === 'kitchen') {
-    if (!fp.carrying && g.kitchenSlots.length > 0) {
-      const taken = g.kitchenSlots.pop()!;
-      addCargoToBasket(g, fp, taken);
-      fp.updatedAt = now;
-      g.tickSeq += 1;
-      return { ok: true, feedback: '재료 회수' };
-    }
-    if (fp.carrying?.kind === 'basket' && fp.carrying.items.length > 0) {
-      const rawIdx = fp.carrying.items.findIndex((it) => it.category !== 'dish');
-      if (rawIdx !== -1 && g.kitchenSlots.length < 4) {
-        const [moved] = fp.carrying.items.splice(rawIdx, 1);
-        g.kitchenSlots.push(moved);
-        if (fp.carrying.items.length === 0) fp.carrying = null;
-      }
-    }
-    const crafted = tryCraftKitchenRecipe(g);
-    if (crafted) {
-      const added = addCargoToBasket(g, fp, {
-        category: 'dish',
-        item: crafted.dish,
-        golden: crafted.golden,
-      });
-      if (added) {
-        g.totalCrafted += 1;
-        checkFarmMilestonesAndNotify(room, g);
-      }
-    }
-    fp.updatedAt = now;
-    g.tickSeq += 1;
-    return { ok: true };
-  }
-
-  if (target.kind === 'coop') {
-    if (!g.coop.unlocked) {
-      return { ok: false, error: `닭장은 상점에서 ${FARM_COOP_COST}G로 해금할 수 있습니다.` };
-    }
-    if (g.coop.ready) {
-      const picked = addCargoToBasket(g, fp, { category: 'product', item: 'egg', golden: false });
-      if (picked) {
-        g.coop.ready = false;
-        g.coop.progress = 0;
-        g.tickSeq += 1;
-      }
-      fp.updatedAt = now;
-      return { ok: true };
-    }
-    if (fp.carrying?.kind === 'basket') {
-      const cropIdx = fp.carrying.items.findIndex((it) => it.category === 'crop');
-      if (cropIdx !== -1) {
-        fp.carrying.items.splice(cropIdx, 1);
-        if (fp.carrying.items.length === 0) fp.carrying = null;
-        g.coop.fedBoostUntil = now + 10_000;
-        g.coop.progress = Math.min(1, g.coop.progress + 0.45);
-        if (g.coop.progress >= 1) g.coop.ready = true;
-        g.tickSeq += 1;
-      }
-    } else if (fp.carrying?.kind === 'seed' && fp.carrying.count > 0) {
-      fp.carrying.count -= 1;
-      if (fp.carrying.count <= 0) fp.carrying = null;
-      g.coop.fedBoostUntil = now + 10_000;
-      g.coop.progress = Math.min(1, g.coop.progress + 0.3);
-      if (g.coop.progress >= 1) g.coop.ready = true;
-      g.tickSeq += 1;
-    }
-    fp.updatedAt = now;
-    return { ok: true };
-  }
-
-  if (target.kind === 'barn') {
-    if (!g.barn.unlocked) {
-      return { ok: false, error: `외양간은 상점에서 ${FARM_BARN_COST}G로 해금할 수 있습니다.` };
-    }
-    if (g.barn.ready) {
-      const picked = addCargoToBasket(g, fp, { category: 'product', item: 'milk', golden: false });
-      if (picked) {
-        g.barn.ready = false;
-        g.barn.progress = 0;
-        g.tickSeq += 1;
-      }
-      fp.updatedAt = now;
-      return { ok: true };
-    }
-    if (fp.carrying?.kind === 'basket') {
-      const cropIdx = fp.carrying.items.findIndex((it) => it.category === 'crop');
-      if (cropIdx !== -1) {
-        fp.carrying.items.splice(cropIdx, 1);
-        if (fp.carrying.items.length === 0) fp.carrying = null;
-        g.barn.fedBoostUntil = now + 10_000;
-        g.barn.progress = Math.min(1, g.barn.progress + 0.45);
-        if (g.barn.progress >= 1) g.barn.ready = true;
-        g.tickSeq += 1;
-      }
-    } else if (fp.carrying?.kind === 'seed' && fp.carrying.count > 0) {
-      fp.carrying.count -= 1;
-      if (fp.carrying.count <= 0) fp.carrying = null;
-      g.barn.fedBoostUntil = now + 10_000;
-      g.barn.progress = Math.min(1, g.barn.progress + 0.3);
-      if (g.barn.progress >= 1) g.barn.ready = true;
-      g.tickSeq += 1;
-    }
-    fp.updatedAt = now;
-    return { ok: true };
-  }
-
-  if (target.kind === 'well') {
-    if (fp.carrying?.kind !== 'basket') {
-      fp.carrying = { kind: 'water', charges: 5 };
-      g.tickSeq += 1;
-    }
-    fp.updatedAt = now;
-    return { ok: true };
-  }
-
-  if (target.kind === 'seed') {
-    if (g.seedLevel < target.meta.unlockLevel) {
-      return { ok: false, error: `${target.meta.label} 씨앗은 상점에서 해금해야 합니다.` };
-    }
-    if (fp.carrying?.kind !== 'basket') {
-      fp.carrying = { kind: 'seed', crop: target.cropKey, count: 4 };
-      g.tickSeq += 1;
-    }
-    fp.updatedAt = now;
-    return { ok: true };
-  }
-
-  const bestPlot = target.plot;
-
-  // Harvest ready crop into multi-slot basket (up to 1..3 items)
-  if (bestPlot.crop && bestPlot.ready) {
-    const added = addCargoToBasket(g, fp, {
-      category: 'crop',
-      item: bestPlot.crop,
-      golden: Boolean(bestPlot.golden),
-    });
-    if (added) {
-      bestPlot.crop = null;
-      bestPlot.progress = 0;
-      bestPlot.watered = false;
-      bestPlot.ready = false;
-      bestPlot.golden = false;
-      g.tickSeq += 1;
-    }
-    fp.updatedAt = now;
-    return { ok: true };
-  }
-
-  // Plant seed on empty plot
-  if (!bestPlot.crop && fp.carrying?.kind === 'seed' && fp.carrying.count > 0) {
-    bestPlot.crop = fp.carrying.crop;
-    bestPlot.progress = 0;
-    bestPlot.watered = g.activeEvent?.kind === 'rain';
-    bestPlot.ready = false;
-    bestPlot.golden = false;
-    fp.carrying.count -= 1;
-    if (fp.carrying.count <= 0) {
-      fp.carrying = null;
-    }
-    fp.updatedAt = now;
-    g.tickSeq += 1;
-    return { ok: true };
-  }
-
-  // Water dry planted plot
-  if (
-    bestPlot.crop &&
-    !bestPlot.ready &&
-    !bestPlot.watered &&
-    fp.carrying?.kind === 'water' &&
-    fp.carrying.charges > 0
-  ) {
-    bestPlot.watered = true;
-    fp.carrying.charges -= 1;
-    if (fp.carrying.charges <= 0) {
-      fp.carrying = null;
-    }
-    fp.updatedAt = now;
-    g.tickSeq += 1;
-    return { ok: true };
-  }
-
-  fp.updatedAt = now;
-  return { ok: true };
-}
-
-function tickFarmGame(room: InternalRoom, g: FarmState, now: number) {
-  if (!room.farmExtras) {
-    room.farmExtras = { lastTickAt: now };
-  }
-  const dt = Math.min(0.25, Math.max(0.01, (now - room.farmExtras.lastTickAt) / 1000));
-  room.farmExtras.lastTickAt = now;
-
-  // Ensure any joined player is spawned
-  room.players.forEach((p, idx) => {
-    if (!g.players[p.id]) {
-      g.players[p.id] = {
-        id: p.id,
-        color: PICO_CAT_COLORS[idx % PICO_CAT_COLORS.length],
-        x: 240 + (idx % 4) * 130,
-        y: 472,
-        vx: 0,
-        vy: 0,
-        facing: 1,
-        carrying: null,
-        updatedAt: now,
-      };
-    }
-  });
-
-  // 0. Co-Op Weather Events (Rain / Sunshine)
-  if (g.activeEvent && now >= g.activeEvent.endsAt) {
-    g.activeEvent = null;
-    g.nextEventAt = now + 42_000 + Math.floor(Math.random() * 16_000);
-  }
-  if (!g.activeEvent && now >= g.nextEventAt) {
-    const kind = Math.random() < 0.5 ? 'rain' : 'sunshine';
-    const label =
-      kind === 'rain'
-        ? '🌦️ 축복의 단비 (15초간 모든 밭 자동 물주기!)'
-        : '☀️ 풍년 햇살 (15초간 성장 속도 2배!)';
-    g.activeEvent = { kind, label, endsAt: now + 15_000 };
-    pushMessage(room, {
-      type: 'system',
-      senderId: 'system',
-      senderName: '다함께 농장',
-      content: label,
-    });
-  }
-
-  if (g.activeEvent?.kind === 'rain') {
-    for (const plot of g.plots) {
-      if (plot.unlocked && plot.crop && !plot.ready) {
-        plot.watered = true;
-      }
-    }
-  }
-
-  // 1. Automatic Sprinkler system
-  if (g.sprinklerLevel > 0) {
-    const intervalMs = g.sprinklerLevel === 1 ? 3500 : g.sprinklerLevel === 2 ? 2400 : 1600;
-    if (now - g.lastSprinklerAt >= intervalMs) {
-      g.lastSprinklerAt = now;
-      const maxTargets = g.sprinklerLevel === 1 ? 3 : g.sprinklerLevel === 2 ? 7 : 24;
-      let wateredNow = 0;
-      for (const plot of g.plots) {
-        if (!plot.unlocked || !plot.crop || plot.ready || plot.watered) continue;
-        plot.watered = true;
-        wateredNow++;
-        if (wateredNow >= maxTargets) break;
-      }
-    }
-  }
-
-  // 2. Livestock progress (Chicken Coop & Cow Barn)
-  if (g.coop.unlocked && !g.coop.ready) {
-    const boost = now < g.coop.fedBoostUntil ? 2.4 : 1;
-    g.coop.progress = Math.min(1, g.coop.progress + (dt / 14) * boost);
-    if (g.coop.progress >= 1) g.coop.ready = true;
-  }
-  if (g.barn.unlocked && !g.barn.ready) {
-    const boost = now < g.barn.fedBoostUntil ? 2.4 : 1;
-    g.barn.progress = Math.min(1, g.barn.progress + (dt / 18) * boost);
-    if (g.barn.progress >= 1) g.barn.ready = true;
-  }
-
-  // 3. Crop growth + 10% Golden Mutation on watered completion
-  const sunMult = g.activeEvent?.kind === 'sunshine' ? 2.0 : 1.0;
-  for (const plot of g.plots) {
-    if (!plot.unlocked || !plot.crop || plot.ready) continue;
-    const growSec = FARM_CROPS[plot.crop].growSec;
-    const rate = (plot.watered ? 1 / growSec : 0.16 / growSec) * sunMult;
-    plot.progress = Math.min(1, plot.progress + rate * dt);
-    if (plot.progress >= 1) {
-      plot.progress = 1;
-      plot.ready = true;
-      plot.golden = Boolean(plot.watered && Math.random() < 0.1);
-    }
-  }
-
-  // 4. Helpful Test Bot AI (plants, waters, harvests, feeds coop/barn, cooks/sells)
-  const botSpeed = 170 * (1 + g.bootLevel * 0.16);
-  const cropTiers: FarmCropType[] = ['wheat', 'carrot', 'strawberry', 'corn', 'watermelon', 'pumpkin'];
-  const highestCrop: FarmCropType = cropTiers[Math.min(cropTiers.length - 1, Math.max(0, g.seedLevel - 1))];
-  const cap = getFarmBasketCapacity(g);
-
-  const bots = room.players.filter((p) => p.isBot);
-  bots.forEach((bot) => {
-    const bp = g.players[bot.id];
-    if (!bp) return;
-
-    let tx = bp.x + FARM_CAT_SIZE / 2;
-    let ty = bp.y + FARM_CAT_SIZE / 2;
-    let shouldInteract = false;
-
-    const readyPlot = g.plots.find((pl) => pl.unlocked && pl.crop && pl.ready);
-    const dryPlot = g.plots.find((pl) => pl.unlocked && pl.crop && !pl.ready && !pl.watered);
-    const emptyPlot = g.plots.find((pl) => pl.unlocked && !pl.crop);
-    const basketItems = bp.carrying?.kind === 'basket' ? bp.carrying.items : [];
-
-    if (basketItems.length >= cap || (basketItems.length > 0 && !readyPlot)) {
-      tx = FARM_BIN_POS.x;
-      ty = FARM_BIN_POS.y;
-      shouldInteract = true;
-    } else if (g.coop.unlocked && g.coop.ready && (!bp.carrying || (bp.carrying.kind === 'basket' && basketItems.length < cap))) {
-      tx = FARM_COOP_POS.x;
-      ty = FARM_COOP_POS.y;
-      shouldInteract = true;
-    } else if (g.barn.unlocked && g.barn.ready && (!bp.carrying || (bp.carrying.kind === 'basket' && basketItems.length < cap))) {
-      tx = FARM_BARN_POS.x;
-      ty = FARM_BARN_POS.y;
-      shouldInteract = true;
-    } else if (readyPlot && (!bp.carrying || (bp.carrying.kind === 'basket' && basketItems.length < cap))) {
-      tx = readyPlot.x + FARM_PLOT_SIZE / 2;
-      ty = readyPlot.y + FARM_PLOT_SIZE / 2;
-      shouldInteract = true;
-    } else if (bp.carrying?.kind === 'seed' && emptyPlot) {
-      tx = emptyPlot.x + FARM_PLOT_SIZE / 2;
-      ty = emptyPlot.y + FARM_PLOT_SIZE / 2;
-      shouldInteract = true;
-    } else if (bp.carrying?.kind === 'water' && dryPlot) {
-      tx = dryPlot.x + FARM_PLOT_SIZE / 2;
-      ty = dryPlot.y + FARM_PLOT_SIZE / 2;
-      shouldInteract = true;
-    } else if (dryPlot && (!bp.carrying || bp.carrying.kind !== 'water')) {
-      tx = FARM_WELL_POS.x;
-      ty = FARM_WELL_POS.y;
-      shouldInteract = true;
-    } else if (emptyPlot && (!bp.carrying || bp.carrying.kind !== 'seed')) {
-      const cMeta = FARM_CROPS[highestCrop];
-      tx = cMeta.x;
-      ty = cMeta.y;
-      shouldInteract = true;
-    } else {
-      tx = 480;
-      ty = 152;
-    }
-
-    const cx = bp.x + FARM_CAT_SIZE / 2;
-    const cy = bp.y + FARM_CAT_SIZE / 2;
-    const dx = tx - cx;
-    const dy = ty - cy;
-    const dist = Math.hypot(dx, dy);
-
-    if (dist > 14) {
-      const step = Math.min(dist, botSpeed * dt);
-      const nx = (dx / dist) * step;
-      const ny = (dy / dist) * step;
-      bp.x = Math.max(16, Math.min(FARM_WORLD_W - FARM_CAT_SIZE - 16, bp.x + nx));
-      bp.y = Math.max(24, Math.min(FARM_WORLD_H - FARM_CAT_SIZE - 16, bp.y + ny));
-      bp.vx = (dx / dist) * botSpeed;
-      bp.vy = (dy / dist) * botSpeed;
-      if (Math.abs(dx) > 2) bp.facing = dx > 0 ? 1 : -1;
-    } else {
-      bp.vx = 0;
-      bp.vy = 0;
-      if (shouldInteract) {
-        performFarmInteractInternal(room, g, bp, now);
-      }
-    }
-    bp.updatedAt = now;
-  });
-
-  g.tickSeq += 1;
-  g.stateVersion = getGameStateVersion(g) + 1;
-  g.updatedAt = now;
-}
-
 const BADMINTON_FLOOR_Y = 494;
 
 function initBadminton(room: InternalRoom) {
@@ -5917,152 +4617,364 @@ function tickBadmintonGame(room: InternalRoom, g: BadmintonState, now: number) {
   }
 }
 
-const BRAWL_FLOOR_Y = 458;
+/* ==================== PIXEL TDS SERVER HELPERS ==================== */
+const TDS_STARTER_TOWERS_SRV: TdsTowerId[] = ['guinea', 'spaniel', 'ostrich'];
+const TDS_ALL_MAPS_SRV: TdsMapId[] = [
+  'meadow',
+  'desert',
+  'snow',
+  'neon',
+  'forest',
+];
 
-function initBrawl(room: InternalRoom) {
+const TDS_TOWER_COSTS_SRV: Record<
+  TdsTowerId,
+  { name: string; shopCost: number; placeCost: number; maxPerPlayer: number; upgradeCosts: number[] }
+> = {
+  guinea: { name: '기니피그', shopCost: 0, placeCost: 100, maxPerPlayer: 8, upgradeCosts: [0, 120, 204, 360, 624, 1020] },
+  spaniel: { name: '코커스패니얼', shopCost: 0, placeCost: 200, maxPerPlayer: 8, upgradeCosts: [0, 220, 374, 660, 1144, 1870] },
+  ostrich: { name: '타조', shopCost: 0, placeCost: 240, maxPerPlayer: 8, upgradeCosts: [0, 260, 442, 780, 1352, 2210] },
+  dohyun: { name: '알파메일 도현', shopCost: 300, placeCost: 180, maxPerPlayer: 8, upgradeCosts: [0, 180, 306, 540, 936, 1530] },
+  woobin: { name: '폐급우빈', shopCost: 500, placeCost: 350, maxPerPlayer: 8, upgradeCosts: [0, 400, 680, 1200, 2080, 3400] },
+  siyoon: { name: '담배시윤', shopCost: 800, placeCost: 300, maxPerPlayer: 3, upgradeCosts: [0, 350, 595, 1050, 1820, 2975] },
+  gibeom: { name: '출정 기범', shopCost: 1000, placeCost: 750, maxPerPlayer: 4, upgradeCosts: [0, 800, 1360, 2400, 4160, 6800] },
+};
+
+const TDS_DIFF_META_SRV: Record<
+  TdsDifficulty,
+  { maxWaves: number; clearCoins: number; defeatPerWave: number; baseCash: number; perWaveCash: number }
+> = {
+  easy: { maxWaves: 20, clearCoins: 120, defeatPerWave: 3, baseCash: 100, perWaveCash: 18 },
+  normal: { maxWaves: 25, clearCoins: 220, defeatPerWave: 5, baseCash: 110, perWaveCash: 20 },
+  hard: { maxWaves: 32, clearCoins: 380, defeatPerWave: 8, baseCash: 125, perWaveCash: 24 },
+  nightmare: { maxWaves: 40, clearCoins: 650, defeatPerWave: 12, baseCash: 145, perWaveCash: 30 },
+};
+
+const TDS_DIFF_ORDER_SRV: TdsDifficulty[] = ['easy', 'normal', 'hard', 'nightmare'];
+
+interface TdsMapGeomSrv {
+  lanes: Array<Array<{ x: number; y: number }>>;
+  obstacles: Array<{ kind?: 'circle' | 'rect'; x: number; y: number; r?: number; w?: number; h?: number }>;
+  buildableZones?: Array<{ x: number; y: number; w: number; h: number }>;
+  props: Array<{ x: number; y: number; size: number }>;
+}
+
+const TDS_MAP_GEOM_SRV: Record<TdsMapId, TdsMapGeomSrv> = {
+  meadow: {
+    lanes: [[
+      { x: 42, y: 162 }, { x: 782, y: 162 }, { x: 782, y: 245 }, { x: 198, y: 245 },
+      { x: 198, y: 365 }, { x: 745, y: 365 }, { x: 810, y: 445 }, { x: 880, y: 455 },
+    ]],
+    obstacles: [{ kind: 'circle', x: 865, y: 445, r: 34 }],
+    props: [],
+  },
+  desert: {
+    lanes: [[
+      { x: 315, y: 28 }, { x: 335, y: 112 }, { x: 665, y: 118 }, { x: 665, y: 222 },
+      { x: 335, y: 228 }, { x: 335, y: 332 }, { x: 682, y: 338 }, { x: 682, y: 442 },
+      { x: 385, y: 455 }, { x: 375, y: 512 },
+    ]],
+    obstacles: [],
+    props: [],
+  },
+  snow: {
+    lanes: [[
+      { x: 32, y: 248 }, { x: 72, y: 248 }, { x: 72, y: 112 }, { x: 915, y: 112 },
+      { x: 915, y: 278 }, { x: 625, y: 278 }, { x: 575, y: 278 }, { x: 480, y: 278 },
+    ]],
+    obstacles: [{ kind: 'circle', x: 480, y: 268, r: 42 }],
+    props: [],
+  },
+  neon: {
+    lanes: [[
+      { x: 38, y: 260 }, { x: 245, y: 260 }, { x: 325, y: 175 }, { x: 425, y: 185 },
+      { x: 535, y: 315 }, { x: 650, y: 390 }, { x: 785, y: 365 }, { x: 835, y: 265 },
+      { x: 780, y: 170 }, { x: 645, y: 165 }, { x: 535, y: 255 }, { x: 425, y: 365 },
+      { x: 280, y: 390 }, { x: 165, y: 325 }, { x: 165, y: 260 }, { x: 535, y: 315 },
+      { x: 885, y: 305 },
+    ]],
+    obstacles: [],
+    props: [],
+  },
+  forest: {
+    lanes: [
+      [
+        { x: 75, y: 95 }, { x: 285, y: 160 }, { x: 480, y: 285 }, { x: 905, y: 285 },
+      ],
+      [
+        { x: 75, y: 430 }, { x: 285, y: 375 }, { x: 480, y: 285 }, { x: 905, y: 285 },
+      ],
+    ],
+    obstacles: [
+      { kind: 'circle', x: 480, y: 285, r: 40 },
+      { kind: 'rect', x: 865, y: 15, w: 95, h: 185 },
+      { kind: 'rect', x: 745, y: 390, w: 195, h: 150 },
+    ],
+    props: [],
+  },
+};
+
+function distPointSegSrv(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return Math.hypot(px - ax, py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+function isValidTdsSpotServer(
+  mapId: TdsMapId,
+  x: number,
+  y: number,
+  towers: TdsPlacedTower[],
+  customLanes?: Array<Array<{ x: number; y: number }>>
+): boolean {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  if (x < 28 || x > 932 || y < 28 || y > 512) return false;
+  const geom = TDS_MAP_GEOM_SRV[mapId] ?? TDS_MAP_GEOM_SRV.meadow;
+  if (geom.buildableZones && geom.buildableZones.length > 0) {
+    const insideAny = geom.buildableZones.some(
+      (z) => x >= z.x + 14 && x <= z.x + z.w - 14 && y >= z.y + 14 && y <= z.y + z.h - 14
+    );
+    if (!insideAny) return false;
+  }
+  const lanesToCheck = customLanes && customLanes.length > 0 ? customLanes : geom.lanes;
+  for (const lane of lanesToCheck) {
+    for (let i = 0; i < lane.length - 1; i++) {
+      if (distPointSegSrv(x, y, lane[i].x, lane[i].y, lane[i + 1].x, lane[i + 1].y) <= 22) {
+        return false;
+      }
+    }
+  }
+  for (const obs of geom.obstacles) {
+    if (obs.kind === 'rect') {
+      const ow = obs.w ?? 40;
+      const oh = obs.h ?? 40;
+      if (x >= obs.x - 14 && x <= obs.x + ow + 14 && y >= obs.y - 14 && y <= obs.y + oh + 14) {
+        return false;
+      }
+    } else {
+      if (Math.hypot(x - obs.x, y - obs.y) < (obs.r ?? 30) + 18) return false;
+    }
+  }
+  for (const pr of geom.props) {
+    if (Math.hypot(x - pr.x, y - pr.y) < pr.size + 16) return false;
+  }
+  for (const t of towers) {
+    if (Math.hypot(x - t.x, y - t.y) < 40) return false;
+  }
+  return true;
+}
+
+function ensureRoomTdsProgress(room: InternalRoom, now = Date.now()) {
+  if (!room.tdsProgress) room.tdsProgress = {};
+  for (const p of room.players) {
+    if (!room.tdsProgress[p.id]) {
+      room.tdsProgress[p.id] = {
+        coins: 0,
+        unlockedTowers: [...TDS_STARTER_TOWERS_SRV],
+        equippedDeck: [...TDS_STARTER_TOWERS_SRV],
+        version: 1,
+        updatedAt: now,
+      };
+    }
+  }
+}
+
+function mergeServerTdsProgress(
+  room: InternalRoom,
+  incoming?: Record<string, TdsPlayerProgress>
+) {
+  if (!incoming || typeof incoming !== 'object') return;
+  if (!room.tdsProgress) room.tdsProgress = {};
+  for (const [pid, b] of Object.entries(incoming)) {
+    if (!b || typeof b !== 'object') continue;
+    const validUnlocked = Array.isArray(b.unlockedTowers)
+      ? b.unlockedTowers.filter((id): id is TdsTowerId => Boolean(TDS_TOWER_COSTS_SRV[id as TdsTowerId]))
+      : [...TDS_STARTER_TOWERS_SRV];
+    const validDeck = Array.isArray(b.equippedDeck)
+      ? b.equippedDeck
+          .filter((id): id is TdsTowerId => validUnlocked.includes(id as TdsTowerId))
+          .slice(0, 5)
+      : [...TDS_STARTER_TOWERS_SRV];
+    const normalizedB: TdsPlayerProgress = {
+      coins: Math.max(0, Math.floor(Number(b.coins) || 0)),
+      unlockedTowers: Array.from(new Set([...TDS_STARTER_TOWERS_SRV, ...validUnlocked])),
+      equippedDeck: validDeck.length > 0 ? validDeck : [...TDS_STARTER_TOWERS_SRV],
+      version: Math.max(1, Math.floor(Number(b.version) || 1)),
+      updatedAt: Number(b.updatedAt) || Date.now(),
+    };
+    const a = room.tdsProgress[pid];
+    if (!a) {
+      room.tdsProgress[pid] = normalizedB;
+    } else {
+      const pickIncoming =
+        normalizedB.version > a.version ||
+        (normalizedB.version === a.version && normalizedB.updatedAt > a.updatedAt);
+      const primary = pickIncoming ? normalizedB : a;
+      room.tdsProgress[pid] = {
+        ...primary,
+        coins: pickIncoming ? normalizedB.coins : Math.max(a.coins, normalizedB.coins),
+        unlockedTowers: Array.from(new Set([...a.unlockedTowers, ...normalizedB.unlockedTowers])),
+      };
+    }
+  }
+}
+
+function getTdsSiyoonWaveCash(level: number): number {
+  const bonuses = [130, 250, 420, 700, 1100, 1750];
+  return bonuses[Math.max(0, Math.min(5, level))] ?? 130;
+}
+
+function getTdsStartingCash(room: InternalRoom): number {
+  return room.players.length <= 1 ? 350 : 280;
+}
+
+function initTds(room: InternalRoom) {
   const now = Date.now();
-  const p1Player = room.players.find((p) => !p.isBot) ?? room.players[0];
-  const p2Player = room.players.find((p) => p.id !== p1Player?.id) ?? room.players[1] ?? p1Player;
-  const p1Id = p1Player?.id ?? '';
-  const p2Id = p2Player?.id ?? '';
+  ensureRoomTdsProgress(room, now);
+  const startCash = getTdsStartingCash(room);
+  const cashByPlayer: Record<string, number> = {};
+  const damageByPlayer: Record<string, number> = {};
+  const killsByPlayer: Record<string, number> = {};
+  for (const p of room.players) {
+    cashByPlayer[p.id] = startCash;
+    damageByPlayer[p.id] = 0;
+    killsByPlayer[p.id] = 0;
+  }
 
-  room.brawlExtras = { processedHitIds: [] };
   room.activeGame = {
-    id: createGameSessionId('brawl'),
+    id: createGameSessionId('tds'),
     stateVersion: 1,
     updatedAt: now,
-    type: 'brawl',
-    p1Id,
-    p2Id,
-    p2IsBot: Boolean(p2Player?.isBot),
-    roundNumber: 1,
-    roundSeq: 1,
-    wins1: 0,
-    wins2: 0,
-    targetWins: 2,
-    phase: 'ROUND_INTRO',
-    phaseEndsAt: now + 1000,
-    lastBanner: 'ROUND 1',
-    winnerId: null,
-    winReason: null,
-    p1: {
-      id: p1Id,
-      side: 1,
-      x: 240,
-      y: BRAWL_FLOOR_Y,
-      vx: 0,
-      vy: 0,
-      facing: 1,
-      hp: 100,
-      energy: 35,
-      guarding: false,
-      action: 'idle',
-      actionSeq: 0,
-      updatedAt: now,
-    },
-    p2: {
-      id: p2Id,
-      side: 2,
-      x: 720,
-      y: BRAWL_FLOOR_Y,
-      vx: 0,
-      vy: 0,
-      facing: -1,
-      hp: 100,
-      energy: 35,
-      guarding: false,
-      action: 'idle',
-      actionSeq: 0,
-      updatedAt: now,
-    },
-    projectiles: [],
-    lastHit: null,
-    lastEnergyTickAt: now,
+    type: 'tds',
+    phase: 'LOBBY',
+    mapChoices: ['meadow', 'desert', 'snow'],
+    mapVotes: {},
+    selectedMap: 'meadow',
+    diffVotes: {},
+    difficulty: 'easy',
+    maxWaves: 20,
+    wave: 1,
+    waveStatus: 'PREP',
+    baseHp: 100,
+    maxBaseHp: 100,
+    speedMultiplier: 1,
+    cashByPlayer,
+    damageByPlayer,
+    killsByPlayer,
+    towers: [],
+    enemies: [],
+    lastBanner: null,
+    lastRewardCoins: 0,
+    rewardsGranted: false,
+    simSeq: 1,
     startedAt: now,
   };
 }
 
-function tickBrawlGame(room: InternalRoom, g: BrawlState, now: number) {
-  if (g.phase === 'ROUND_INTRO' && g.phaseEndsAt && now >= g.phaseEndsAt) {
-    g.phase = 'FIGHT';
-    g.phaseEndsAt = undefined;
-    g.lastBanner = 'FIGHT!';
-    g.lastEnergyTickAt = now;
-    bumpGameStateVersion(room, now);
-    return;
-  }
+function tickTdsGame(room: InternalRoom, g: TdsState, now: number) {
+  ensureRoomTdsProgress(room, now);
 
-  if (g.phase === 'FIGHT') {
-    const lastTick = g.lastEnergyTickAt ?? now;
-    const dt = Math.min(0.5, Math.max(0, (now - lastTick) / 1000));
-    if (dt > 0) {
-      g.p1.energy = Math.min(100, g.p1.energy + 9 * dt);
-      g.p2.energy = Math.min(100, g.p2.energy + 9 * dt);
-      g.lastEnergyTickAt = now;
+  if (g.phase === 'MAP_VOTE') {
+    for (const p of room.players) {
+      if (p.isBot && !g.mapVotes[p.id] && g.mapChoices.length > 0) {
+        g.mapVotes[p.id] = g.mapChoices[Math.floor(Math.random() * g.mapChoices.length)];
+      }
     }
-    if (g.projectiles.length > 0) {
-      g.projectiles = g.projectiles.filter((p) => now - p.createdAt < 2200);
-    }
-    return;
-  }
-
-  if (g.phase === 'ROUND_END' && g.phaseEndsAt && now >= g.phaseEndsAt) {
-    if (g.wins1 >= g.targetWins || g.wins2 >= g.targetWins) {
-      const winnerSide: 1 | 2 = g.wins1 >= g.targetWins ? 1 : 2;
-      const winnerId = winnerSide === 1 ? g.p1Id : g.p2Id;
-      const winnerName =
-        room.players.find((p) => p.id === winnerId)?.nickname ??
-        (winnerSide === 1 ? 'Player 1' : 'Player 2');
-      g.phase = 'ENDED';
-      g.phaseEndsAt = undefined;
-      g.winnerId = winnerId;
-      g.winReason = `${winnerName}님이 ${g.wins1} : ${g.wins2}로 최종 승리했습니다!`;
-      pushMessage(room, {
-        type: 'system',
-        senderId: 'system',
-        senderName: '스틱맨 격투 배틀',
-        content: `🏆 ${g.winReason}`,
-      });
+    if (g.phaseEndsAt && now >= g.phaseEndsAt) {
+      const counts: Record<string, number> = {};
+      for (const m of g.mapChoices) counts[m] = 0;
+      for (const v of Object.values(g.mapVotes)) {
+        if (counts[v] !== undefined) counts[v] += 1;
+      }
+      let bestMap = g.mapChoices[0] ?? 'meadow';
+      let bestCnt = -1;
+      for (const m of g.mapChoices) {
+        if ((counts[m] ?? 0) > bestCnt) {
+          bestCnt = counts[m] ?? 0;
+          bestMap = m;
+        }
+      }
+      g.selectedMap = bestMap;
+      g.phase = 'DIFF_VOTE';
+      g.phaseEndsAt = now + 10_000;
+      g.diffVotes = {};
       bumpGameStateVersion(room, now);
       persistSnapshot(true);
-    } else {
-      g.roundNumber += 1;
-      g.roundSeq += 1;
-      g.phase = 'ROUND_INTRO';
-      g.phaseEndsAt = now + 1000;
-      g.lastBanner = `ROUND ${g.roundNumber}`;
-      g.projectiles = [];
-      g.lastHit = null;
-      g.lastEnergyTickAt = now;
+    }
+    return;
+  }
 
-      const nextE1 = Math.max(35, Math.min(100, g.p1.energy + 25));
-      const nextE2 = Math.max(35, Math.min(100, g.p2.energy + 25));
-      g.p1 = {
-        ...g.p1,
-        x: 240,
-        y: BRAWL_FLOOR_Y,
-        vx: 0,
-        vy: 0,
-        facing: 1,
-        hp: 100,
-        energy: nextE1,
-        guarding: false,
-        action: 'idle',
-        updatedAt: now,
+  if (g.phase === 'DIFF_VOTE') {
+    for (const p of room.players) {
+      if (p.isBot && !g.diffVotes[p.id]) {
+        g.diffVotes[p.id] = 'easy';
+      }
+    }
+    if (g.phaseEndsAt && now >= g.phaseEndsAt) {
+      const diffCounts: Record<TdsDifficulty, number> = {
+        easy: 0,
+        normal: 0,
+        hard: 0,
+        nightmare: 0,
       };
-      g.p2 = {
-        ...g.p2,
-        x: 720,
-        y: BRAWL_FLOOR_Y,
-        vx: 0,
-        vy: 0,
-        facing: -1,
-        hp: 100,
-        energy: nextE2,
-        guarding: false,
-        action: 'idle',
-        updatedAt: now,
-      };
+      for (const v of Object.values(g.diffVotes)) {
+        if (diffCounts[v] !== undefined) {
+          diffCounts[v] += 1;
+        }
+      }
+      let diff: TdsDifficulty = 'easy';
+      let bestCnt = -1;
+      for (const dId of TDS_DIFF_ORDER_SRV) {
+        if (diffCounts[dId] > bestCnt) {
+          bestCnt = diffCounts[dId];
+          diff = dId;
+        }
+      }
+      const startCash = getTdsStartingCash(room);
+      g.difficulty = diff;
+      g.maxWaves = TDS_DIFF_META_SRV[diff].maxWaves;
+      g.phase = 'PLAYING';
+      g.phaseEndsAt = undefined;
+      g.wave = 1;
+      g.waveStatus = 'PREP';
+      g.wavePrepEndsAt = now + 4_500;
+      g.baseHp = 100;
+      g.maxBaseHp = 100;
+      g.speedMultiplier = 1;
+      g.towers = [];
+      g.enemies = [];
+      g.rewardsGranted = false;
+      g.lastRewardCoins = 0;
+      g.simSeq = 1;
+      g.lastBanner = '웨이브 1 준비 중! 하단 덱에서 타워를 배치하세요';
+      g.cashByPlayer = {};
+      g.damageByPlayer = {};
+      g.killsByPlayer = {};
+      for (const p of room.players) {
+        g.cashByPlayer[p.id] = startCash;
+        g.damageByPlayer[p.id] = 0;
+        g.killsByPlayer[p.id] = 0;
+      }
+      bumpGameStateVersion(room, now);
+      persistSnapshot(true);
+    }
+    return;
+  }
+
+  if (g.phase === 'PLAYING') {
+    const fallbackCash = getTdsStartingCash(room);
+    for (const p of room.players) {
+      if (g.cashByPlayer[p.id] === undefined) g.cashByPlayer[p.id] = fallbackCash;
+      if (g.damageByPlayer[p.id] === undefined) g.damageByPlayer[p.id] = 0;
+      if (g.killsByPlayer[p.id] === undefined) g.killsByPlayer[p.id] = 0;
+    }
+    if (g.waveStatus === 'PREP' && g.wavePrepEndsAt && now >= g.wavePrepEndsAt) {
+      g.waveStatus = 'ACTIVE';
+      g.wavePrepEndsAt = undefined;
+      g.lastBanner = `🌊 WAVE ${g.wave} 적 출현!`;
       bumpGameStateVersion(room, now);
     }
   }
@@ -7088,14 +6000,10 @@ function tickRoomGame(room: InternalRoom, now: number) {
       };
       bumpGameStateVersion(room, now);
     }
-  } else if (g.type === 'pico') {
-    tickPicoGame(room, g, now);
-  } else if (g.type === 'farm') {
-    tickFarmGame(room, g, now);
   } else if (g.type === 'badminton') {
     tickBadmintonGame(room, g, now);
-  } else if (g.type === 'brawl') {
-    tickBrawlGame(room, g, now);
+  } else if (g.type === 'tds') {
+    tickTdsGame(room, g, now);
   }
 }
 
@@ -7231,6 +6139,7 @@ function sanitizeRoomForPlayer(room: InternalRoom, requesterId: string): RoomCli
     deletedMessageIds: room.deletedMessageIds,
     activeGame: sanitizedGame,
     closedGameIds: room.closedGameIds,
+    tdsProgress: room.tdsProgress,
     createdAt: room.createdAt,
     serverNow: Date.now(),
   };
@@ -7297,6 +6206,15 @@ function computeRoomSyncFingerprint(room: RoomClientState): string {
   const gVer = getGameStateVersion(g);
   const gPhase = g && 'phase' in g ? String((g as { phase?: unknown }).phase ?? '') : '';
   const fuseUrgency = g?.type === 'bomb' ? (g.fuseUrgency ?? '') : '';
+  const tdsFp = room.tdsProgress
+    ? Object.keys(room.tdsProgress)
+        .sort()
+        .map((pid) => {
+          const p = room.tdsProgress![pid];
+          return `${pid}:${p.version}:${p.coins}:${p.unlockedTowers.length}:${p.equippedDeck.join('.')}`;
+        })
+        .join(',')
+    : '';
   const playersFp = room.players
     .map((p) => `${p.id}:${p.nickname}:${p.isReady ? 1 : 0}:${p.isBot ? 1 : 0}`)
     .join(',');
@@ -7316,7 +6234,7 @@ function computeRoomSyncFingerprint(room: RoomClientState): string {
       }
     }
   }
-  return `${room.id}|${room.name}|${room.hostId}|${room.players.length}:${playersFp}|${msgs.length}:${latestMsgId}:${rxSum}:${pollSum}|${gId}:${gVer}:${gPhase}:${fuseUrgency}`;
+  return `${room.id}|${room.name}|${room.hostId}|${room.players.length}:${playersFp}|${msgs.length}:${latestMsgId}:${rxSum}:${pollSum}|${gId}:${gVer}:${gPhase}:${fuseUrgency}|${tdsFp}`;
 }
 
 export function pollRoomState(
@@ -7572,6 +6490,7 @@ function syncRoomSnapshot(
       });
     }
     mergeClosedGameIds(existing, incomingClosedGameIds);
+    mergeServerTdsProgress(existing, snapshot.tdsProgress);
     mergeServerActiveGame(existing, snapshot.activeGame, now);
     mergeRoomMessages(existing, incomingMsgs, incomingDelIds);
     tickRoomGame(existing, now);
@@ -7624,9 +6543,11 @@ function syncRoomSnapshot(
     deletedMessageIds: [],
     activeGame: null,
     closedGameIds: [],
+    tdsProgress: undefined,
     createdAt: typeof snapshot.createdAt === 'number' ? snapshot.createdAt : now,
   };
   mergeClosedGameIds(rebuilt, incomingClosedGameIds);
+  mergeServerTdsProgress(rebuilt, snapshot.tdsProgress);
   mergeServerActiveGame(rebuilt, snapshot.activeGame, now);
   mergeRoomMessages(rebuilt, incomingMsgs, incomingDelIds);
 
@@ -7764,6 +6685,9 @@ export async function performRoomAction(
     if (hbIncomingClosed.length > 0) {
       mergeClosedGameIds(hbRoom, hbIncomingClosed);
     }
+    if (body.roomSnapshot?.tdsProgress) {
+      mergeServerTdsProgress(hbRoom, body.roomSnapshot.tdsProgress);
+    }
     if (body.roomSnapshot?.activeGame || body.activeGame) {
       mergeServerActiveGame(hbRoom, body.roomSnapshot?.activeGame ?? body.activeGame, now);
     }
@@ -7811,6 +6735,9 @@ export async function performRoomAction(
       room,
       Array.isArray(body.roomSnapshot.closedGameIds) ? body.roomSnapshot.closedGameIds : body.closedGameIds
     );
+    if (body.roomSnapshot.tdsProgress) {
+      mergeServerTdsProgress(room, body.roomSnapshot.tdsProgress);
+    }
     mergeServerActiveGame(room, body.roomSnapshot.activeGame, now);
     mergeRoomMessages(
       room,
@@ -8057,22 +6984,16 @@ export async function performRoomAction(
       mafia: 4,
       catchmind: 2,
       bomb: 2,
-      pico: 2,
-      farm: 1,
       badminton: 2,
-      brawl: 2,
+      tds: 1,
     };
     if (!minPlayers[gameType]) return { ok: false, error: '지원하지 않는 게임입니다.', status: 400 };
     if (room.players.length < minPlayers[gameType]) {
       return {
         ok: false,
         error:
-          gameType === 'pico'
-            ? '👥 피코 파크는 2명 이상부터 시작할 수 있습니다!'
-            : gameType === 'badminton'
+          gameType === 'badminton'
             ? '🏸 스틱맨 배드민턴은 2명 이상부터 시작할 수 있습니다! (좌측의 \'테스트 봇 추가 / 제거\'를 눌러보세요!)'
-            : gameType === 'brawl'
-            ? '🥊 스틱맨 격투 배틀은 2명 이상부터 시작할 수 있습니다! (좌측의 \'테스트 봇 추가 / 제거\'를 눌러보세요!)'
             : `${getGameLabel(gameType)} 시작을 위해 최소 ${minPlayers[gameType]}명이 필요합니다. (좌측의 '테스트 봇 추가 / 제거'를 눌러보세요!)`,
         status: 400,
       };
@@ -8085,10 +7006,8 @@ export async function performRoomAction(
     else if (gameType === 'mafia') initMafia(room);
     else if (gameType === 'catchmind') initCatchMind(room);
     else if (gameType === 'bomb') initBomb(room);
-    else if (gameType === 'pico') initPico(room, 1);
-    else if (gameType === 'farm') initFarm(room);
     else if (gameType === 'badminton') initBadminton(room);
-    else if (gameType === 'brawl') initBrawl(room);
+    else if (gameType === 'tds') initTds(room);
 
     pushMessage(room, {
       type: 'system',
@@ -8136,9 +7055,6 @@ export async function performRoomAction(
     room.wordChainExtras = undefined;
     room.liarExtras = undefined;
     room.garticExtras = undefined;
-    room.picoExtras = undefined;
-    room.farmExtras = undefined;
-    room.brawlExtras = undefined;
     pushMessage(room, {
       type: 'system',
       senderId: 'system',
@@ -8178,14 +7094,10 @@ export async function performRoomAction(
       initCatchMind(room);
     } else if (g.type === 'bomb') {
       initBomb(room);
-    } else if (g.type === 'pico') {
-      initPico(room, 1);
-    } else if (g.type === 'farm') {
-      initFarm(room);
     } else if (g.type === 'badminton') {
       initBadminton(room);
-    } else if (g.type === 'brawl') {
-      initBrawl(room);
+    } else if (g.type === 'tds') {
+      initTds(room);
     }
     pushMessage(room, {
       type: 'system',
@@ -8755,237 +7667,6 @@ export async function performRoomAction(
       }
     }
 
-    if (g.type === 'pico') {
-      if (sub === 'resetStage') {
-        if (room.hostId !== playerId) {
-          return { ok: false, error: '방장만 스테이지를 리셋할 수 있습니다.', status: 403 };
-        }
-        startPicoStage(room, g, g.stage, now);
-        ensureVersionBump();
-        persistSnapshot(true);
-        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
-      }
-      if (sub === 'selectStage') {
-        if (room.hostId !== playerId) {
-          return { ok: false, error: '방장만 스테이지를 변경할 수 있습니다.', status: 403 };
-        }
-        const stageNum = Math.max(1, Math.min(10, Math.floor(Number(body.stage) || 1)));
-        startPicoStage(room, g, stageNum, now);
-        ensureVersionBump();
-        persistSnapshot(true);
-        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
-      }
-      if (sub === 'sync' && g.phase === 'ACTIVE') {
-        const p = g.players[playerId];
-        if (p) {
-          const nx = Number(body.x);
-          const ny = Number(body.y);
-          const nvx = Number(body.vx);
-          const nvy = Number(body.vy);
-          if (Number.isFinite(nx)) p.x = Math.max(0, Math.min(960 - PICO_CAT_W, nx));
-          if (Number.isFinite(ny)) p.y = Math.max(-60, Math.min(600, ny));
-          if (Number.isFinite(nvx)) p.vx = nvx;
-          if (Number.isFinite(nvy)) p.vy = nvy;
-          p.facing = body.facing === -1 ? -1 : 1;
-          p.onGround = Boolean(body.onGround);
-          if (body.enteredDoor && g.doorUnlocked) {
-            p.enteredDoor = true;
-          }
-          p.updatedAt = now;
-        }
-        if (Array.isArray(body.crumbles)) {
-          for (const cid of body.crumbles) {
-            if (typeof cid === 'string' && !g.crumbleTriggeredAt[cid]) {
-              g.crumbleTriggeredAt[cid] = now;
-            }
-          }
-        }
-        if (body.dropKey && g.keyPickedUpBy === playerId) {
-          g.keyPickedUpBy = null;
-        }
-        if (body.grabKey && !g.keyPickedUpBy && !g.doorUnlocked) {
-          g.keyPickedUpBy = playerId;
-        }
-        if (body.unlockDoor && g.keyPickedUpBy === playerId) {
-          g.doorUnlocked = true;
-        }
-        tickPicoGame(room, g, now);
-        ensureVersionBump();
-        persistSnapshot(false);
-        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
-      }
-      return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
-    }
-
-    if (g.type === 'farm') {
-      const fp = g.players[playerId];
-      if (sub === 'sync' && fp) {
-        const nx = Number(body.x);
-        const ny = Number(body.y);
-        const nvx = Number(body.vx);
-        const nvy = Number(body.vy);
-        if (Number.isFinite(nx)) fp.x = Math.max(12, Math.min(FARM_WORLD_W - FARM_CAT_SIZE - 12, nx));
-        if (Number.isFinite(ny)) fp.y = Math.max(16, Math.min(FARM_WORLD_H - FARM_CAT_SIZE - 12, ny));
-        if (Number.isFinite(nvx)) fp.vx = nvx;
-        if (Number.isFinite(nvy)) fp.vy = nvy;
-        fp.facing = body.facing === -1 ? -1 : 1;
-        fp.updatedAt = now;
-        tickFarmGame(room, g, now);
-        ensureVersionBump();
-        persistSnapshot(false);
-        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
-      }
-
-      if (sub === 'interact' && fp) {
-        const nx = Number(body.x);
-        const ny = Number(body.y);
-        if (Number.isFinite(nx)) fp.x = Math.max(12, Math.min(FARM_WORLD_W - FARM_CAT_SIZE - 12, nx));
-        if (Number.isFinite(ny)) fp.y = Math.max(16, Math.min(FARM_WORLD_H - FARM_CAT_SIZE - 12, ny));
-        fp.facing = body.facing === -1 ? -1 : 1;
-        const res = performFarmInteractInternal(room, g, fp, now);
-        if (res.ok === false) return { ok: false, error: res.error, status: 400 };
-        tickFarmGame(room, g, now);
-        ensureVersionBump();
-        persistSnapshot(true);
-        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
-      }
-
-      if (sub === 'drop' && fp) {
-        fp.carrying = null;
-        g.tickSeq += 1;
-        ensureVersionBump();
-        persistSnapshot(false);
-        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
-      }
-
-      if (sub === 'kitchenTakeBack' && fp) {
-        if (g.kitchenSlots.length === 0) {
-          return { ok: false, error: '요리대 위에 올려진 재료가 없습니다.', status: 400 };
-        }
-        const canHold =
-          !fp.carrying ||
-          (fp.carrying.kind === 'basket' && fp.carrying.items.length < getFarmBasketCapacity(g));
-        if (!canHold) {
-          return {
-            ok: false,
-            error: '손이 가득 차 있습니다. Q 키로 손을 비운 뒤 재료를 내려주세요.',
-            status: 400,
-          };
-        }
-        const taken = g.kitchenSlots.pop()!;
-        addCargoToBasket(g, fp, taken);
-        g.tickSeq += 1;
-        ensureVersionBump();
-        persistSnapshot(true);
-        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
-      }
-
-      if (sub === 'upgrade') {
-        const kind = String(body.upgrade ?? '');
-        if (kind === 'plot') {
-          if (g.plotLevel >= 3) return { ok: false, error: '밭 확장이 이미 최대 단계입니다.', status: 400 };
-          const cost = FARM_PLOT_COSTS[g.plotLevel] ?? 9999;
-          if (g.gold < cost) return { ok: false, error: `골드가 부족합니다 (${cost}G 필요).`, status: 400 };
-          g.gold -= cost;
-          g.plotLevel += 1;
-          const unlockedRows = g.plotLevel;
-          for (const pl of g.plots) {
-            if (Math.floor(pl.id / 8) < unlockedRows) pl.unlocked = true;
-          }
-          pushMessage(room, {
-            type: 'system',
-            senderId: 'system',
-            senderName: '다함께 농장',
-            content: `🌱 ${player.nickname}님이 밭을 ${unlockedRows * 8}칸으로 확장했습니다!`,
-          });
-        } else if (kind === 'seed') {
-          if (g.seedLevel >= 6) return { ok: false, error: '모든 씨앗이 이미 해금되었습니다.', status: 400 };
-          const cost = FARM_SEED_COSTS[g.seedLevel] ?? 9999;
-          if (g.gold < cost) return { ok: false, error: `골드가 부족합니다 (${cost}G 필요).`, status: 400 };
-          g.gold -= cost;
-          g.seedLevel += 1;
-          const seedNames = ['밀', '당근', '딸기', '옥수수', '수박', '황금 호박'];
-          const unlockedLabel = seedNames[g.seedLevel - 1] ?? '새 씨앗';
-          pushMessage(room, {
-            type: 'system',
-            senderId: 'system',
-            senderName: '다함께 농장',
-            content: `🎃 ${player.nickname}님이 새 씨앗 [${unlockedLabel}]을(를) 해금했습니다!`,
-          });
-        } else if (kind === 'coop') {
-          if (g.coop.unlocked) return { ok: false, error: '닭장이 이미 해금되었습니다.', status: 400 };
-          if (g.gold < FARM_COOP_COST) return { ok: false, error: `골드가 부족합니다 (${FARM_COOP_COST}G 필요).`, status: 400 };
-          g.gold -= FARM_COOP_COST;
-          g.coop.unlocked = true;
-          g.coop.progress = 0.5;
-          pushMessage(room, {
-            type: 'system',
-            senderId: 'system',
-            senderName: '다함께 농장',
-            content: `🐔 ${player.nickname}님이 닭장을 지었습니다!`,
-          });
-        } else if (kind === 'barn') {
-          if (g.barn.unlocked) return { ok: false, error: '외양간이 이미 해금되었습니다.', status: 400 };
-          if (g.gold < FARM_BARN_COST) return { ok: false, error: `골드가 부족합니다 (${FARM_BARN_COST}G 필요).`, status: 400 };
-          g.gold -= FARM_BARN_COST;
-          g.barn.unlocked = true;
-          g.barn.progress = 0.5;
-          pushMessage(room, {
-            type: 'system',
-            senderId: 'system',
-            senderName: '다함께 농장',
-            content: `🐄 ${player.nickname}님이 외양간을 지었습니다!`,
-          });
-        } else if (kind === 'sprinkler') {
-          if (g.sprinklerLevel >= 3) return { ok: false, error: '자동 물주기가 이미 최대 단계입니다.', status: 400 };
-          const cost = FARM_SPRINKLER_COSTS[g.sprinklerLevel] ?? 9999;
-          if (g.gold < cost) return { ok: false, error: `골드가 부족합니다 (${cost}G 필요).`, status: 400 };
-          g.gold -= cost;
-          g.sprinklerLevel += 1;
-          pushMessage(room, {
-            type: 'system',
-            senderId: 'system',
-            senderName: '다함께 농장',
-            content: `💦 ${player.nickname}님이 자동 물주기 Lv.${g.sprinklerLevel}을(를) 설치했습니다!`,
-          });
-        } else if (kind === 'cart') {
-          if (g.cartLevel >= 2) return { ok: false, error: '수확 바구니가 이미 최대 단계입니다.', status: 400 };
-          const cost = FARM_CART_COSTS[g.cartLevel] ?? 9999;
-          if (g.gold < cost) return { ok: false, error: `골드가 부족합니다 (${cost}G 필요).`, status: 400 };
-          g.gold -= cost;
-          g.cartLevel += 1;
-          pushMessage(room, {
-            type: 'system',
-            senderId: 'system',
-            senderName: '다함께 농장',
-            content: `🛒 ${player.nickname}님이 수확 바구니를 확장했습니다! (최대 ${getFarmBasketCapacity(g)}개 운반)`,
-          });
-        } else if (kind === 'boot') {
-          if (g.bootLevel >= 3) return { ok: false, error: '이동속도 업그레이드가 이미 최대 단계입니다.', status: 400 };
-          const cost = FARM_BOOT_COSTS[g.bootLevel] ?? 9999;
-          if (g.gold < cost) return { ok: false, error: `골드가 부족합니다 (${cost}G 필요).`, status: 400 };
-          g.gold -= cost;
-          g.bootLevel += 1;
-          pushMessage(room, {
-            type: 'system',
-            senderId: 'system',
-            senderName: '다함께 농장',
-            content: `👢 ${player.nickname}님이 전원 이동속도 Lv.${g.bootLevel}을(를) 업그레이드했습니다!`,
-          });
-        } else {
-          return { ok: false, error: '알 수 없는 업그레이드입니다.', status: 400 };
-        }
-        checkFarmMilestonesAndNotify(room, g);
-        g.tickSeq += 1;
-        ensureVersionBump();
-        persistSnapshot(true);
-        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
-      }
-
-      tickFarmGame(room, g, now);
-      return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
-    }
-
     if (g.type === 'badminton') {
       tickBadmintonGame(room, g, now);
       const isP1 = playerId === g.p1Id;
@@ -9134,209 +7815,408 @@ export async function performRoomAction(
       return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
     }
 
-    if (g.type === 'brawl') {
-      tickBrawlGame(room, g, now);
-      const isP1 = playerId === g.p1Id;
-      const isP2 = playerId === g.p2Id;
-      const validActions = new Set<BrawlActionKind>([
-        'idle',
-        'walk',
-        'jump',
-        'guard',
-        'combo1',
-        'combo2',
-        'combo3',
-        'special',
-        'hurt',
-        'ko',
-      ]);
+    if (g.type === 'tds') {
+      tickTdsGame(room, g, now);
+      ensureRoomTdsProgress(room, now);
+      const myProg = room.tdsProgress![playerId];
 
-      if (sub === 'sync' && g.phase !== 'ENDED') {
-        if (isP1) {
-          const nx = Number(body.x);
-          const ny = Number(body.y);
-          const nvx = Number(body.vx);
-          const nvy = Number(body.vy);
-          if (Number.isFinite(nx)) g.p1.x = Math.max(46, Math.min(914, nx));
-          if (Number.isFinite(ny)) g.p1.y = Math.max(120, Math.min(BRAWL_FLOOR_Y, ny));
-          if (Number.isFinite(nvx)) g.p1.vx = nvx;
-          if (Number.isFinite(nvy)) g.p1.vy = nvy;
-          if (body.facing === 1 || body.facing === -1) g.p1.facing = body.facing;
-          if (typeof body.guarding === 'boolean') g.p1.guarding = body.guarding;
-          if (typeof body.action === 'string' && validActions.has(body.action as BrawlActionKind)) {
-            g.p1.action = body.action as BrawlActionKind;
-          }
-          const aSeq = Number(body.actionSeq);
-          if (Number.isFinite(aSeq) && aSeq > g.p1.actionSeq) {
-            g.p1.actionSeq = aSeq;
-          }
-          g.p1.updatedAt = now;
-
-          if (g.p2IsBot && body.botX !== undefined) {
-            const bx = Number(body.botX);
-            const by = Number(body.botY);
-            const bvx = Number(body.botVx);
-            const bvy = Number(body.botVy);
-            if (Number.isFinite(bx)) g.p2.x = Math.max(46, Math.min(914, bx));
-            if (Number.isFinite(by)) g.p2.y = Math.max(120, Math.min(BRAWL_FLOOR_Y, by));
-            if (Number.isFinite(bvx)) g.p2.vx = bvx;
-            if (Number.isFinite(bvy)) g.p2.vy = bvy;
-            if (body.botFacing === 1 || body.botFacing === -1) g.p2.facing = body.botFacing;
-            if (typeof body.botGuarding === 'boolean') g.p2.guarding = body.botGuarding;
-            if (
-              typeof body.botAction === 'string' &&
-              validActions.has(body.botAction as BrawlActionKind)
-            ) {
-              g.p2.action = body.botAction as BrawlActionKind;
-            }
-            const bSeq = Number(body.botActionSeq);
-            if (Number.isFinite(bSeq) && bSeq > g.p2.actionSeq) {
-              g.p2.actionSeq = bSeq;
-            }
-            g.p2.updatedAt = now;
-          }
-        } else if (isP2) {
-          const nx = Number(body.x);
-          const ny = Number(body.y);
-          const nvx = Number(body.vx);
-          const nvy = Number(body.vy);
-          if (Number.isFinite(nx)) g.p2.x = Math.max(46, Math.min(914, nx));
-          if (Number.isFinite(ny)) g.p2.y = Math.max(120, Math.min(BRAWL_FLOOR_Y, ny));
-          if (Number.isFinite(nvx)) g.p2.vx = nvx;
-          if (Number.isFinite(nvy)) g.p2.vy = nvy;
-          if (body.facing === 1 || body.facing === -1) g.p2.facing = body.facing;
-          if (typeof body.guarding === 'boolean') g.p2.guarding = body.guarding;
-          if (typeof body.action === 'string' && validActions.has(body.action as BrawlActionKind)) {
-            g.p2.action = body.action as BrawlActionKind;
-          }
-          const aSeq = Number(body.actionSeq);
-          if (Number.isFinite(aSeq) && aSeq > g.p2.actionSeq) {
-            g.p2.actionSeq = aSeq;
-          }
-          g.p2.updatedAt = now;
+      if (sub === 'buy_tower' && g.phase === 'LOBBY') {
+        const towerId = body.towerId as TdsTowerId;
+        const spec = TDS_TOWER_COSTS_SRV[towerId];
+        if (!spec || !myProg) {
+          return { ok: false, error: '타워 정보를 찾을 수 없습니다.', status: 400 };
         }
+        if (myProg.unlockedTowers.includes(towerId)) {
+          return { ok: false, error: '이미 보유한 타워입니다.', status: 400 };
+        }
+        if (myProg.coins < spec.shopCost) {
+          return { ok: false, error: `코인이 부족합니다! (${spec.shopCost} 코인 필요)`, status: 400 };
+        }
+        myProg.coins -= spec.shopCost;
+        myProg.unlockedTowers = [...myProg.unlockedTowers, towerId];
+        if (myProg.equippedDeck.length < 5 && !myProg.equippedDeck.includes(towerId)) {
+          myProg.equippedDeck = [...myProg.equippedDeck, towerId];
+        }
+        myProg.version += 1;
+        myProg.updatedAt = now;
         ensureVersionBump();
-        persistSnapshot(false);
+        persistSnapshot(true);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
 
-      if (sub === 'special' && g.phase === 'FIGHT') {
-        const roundSeq = Number(body.roundSeq);
-        const side: 1 | 2 = body.side === 2 ? 2 : 1;
-        const authorized =
-          (side === 1 && isP1) || (side === 2 && (isP2 || (g.p2IsBot && isP1)));
-        const fighter = side === 1 ? g.p1 : g.p2;
-        if (authorized && roundSeq === g.roundSeq && fighter.energy >= 45) {
-          fighter.energy = Math.max(0, fighter.energy - 50);
-          fighter.action = 'special';
-          const aSeq = Number(body.actionSeq);
-          fighter.actionSeq =
-            Number.isFinite(aSeq) && aSeq > fighter.actionSeq ? aSeq : fighter.actionSeq + 1;
-          fighter.guarding = false;
-          fighter.updatedAt = now;
+      if (sub === 'equip_deck' && g.phase === 'LOBBY' && myProg) {
+        const rawDeck = Array.isArray(body.deck) ? (body.deck as TdsTowerId[]) : [];
+        const uniqueValid = Array.from(
+          new Set(rawDeck.filter((id) => myProg.unlockedTowers.includes(id)))
+        ).slice(0, 5);
+        if (uniqueValid.length === 0) {
+          return { ok: false, error: '최소 1기의 타워를 덱에 편성해야 합니다.', status: 400 };
+        }
+        myProg.equippedDeck = uniqueValid;
+        myProg.version += 1;
+        myProg.updatedAt = now;
+        ensureVersionBump();
+        persistSnapshot(true);
+        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+      }
 
-          const projId =
-            typeof body.projId === 'string' && body.projId
-              ? body.projId
-              : `proj_${side}_${g.roundSeq}_${now}`;
-          if (!g.projectiles.some((p) => p.id === projId)) {
-            const px = Number(body.x);
-            const py = Number(body.y);
-            const pvx = Number(body.vx);
-            g.projectiles.push({
-              id: projId,
-              ownerSide: side,
-              x: Number.isFinite(px) ? Math.max(40, Math.min(920, px)) : fighter.x,
-              y: Number.isFinite(py) ? Math.max(100, Math.min(BRAWL_FLOOR_Y, py)) : fighter.y - 44,
-              vx: Number.isFinite(pvx) ? pvx : fighter.facing * 650,
-              createdAt: now,
-            });
-          }
-          g.projectiles = g.projectiles.filter((p) => now - p.createdAt < 2200).slice(-8);
+      if (sub === 'start_match') {
+        if (room.hostId !== playerId) {
+          return { ok: false, error: '방장만 매치를 시작할 수 있습니다.', status: 403 };
+        }
+        const shuffledMaps = [...TDS_ALL_MAPS_SRV].sort(() => Math.random() - 0.5).slice(0, 3);
+        g.phase = 'MAP_VOTE';
+        g.phaseEndsAt = now + 10_000;
+        g.mapChoices = shuffledMaps;
+        g.mapVotes = {};
+        g.diffVotes = {};
+        g.enemies = [];
+        g.towers = [];
+        g.rewardsGranted = false;
+        g.lastRewardCoins = 0;
+        g.lastBanner = null;
+        ensureVersionBump();
+        persistSnapshot(true);
+        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+      }
+
+      if (sub === 'vote_map' && g.phase === 'MAP_VOTE') {
+        const mapId = body.mapId as TdsMapId;
+        if (g.mapChoices.includes(mapId)) {
+          g.mapVotes[playerId] = mapId;
           ensureVersionBump();
           persistSnapshot(false);
         }
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
 
-      if (sub === 'hit' && g.phase === 'FIGHT') {
-        const roundSeq = Number(body.roundSeq);
-        const attackerSide: 1 | 2 = body.attackerSide === 2 ? 2 : 1;
-        const victimSide: 1 | 2 = attackerSide === 1 ? 2 : 1;
-        const authorized =
-          (attackerSide === 1 && isP1) ||
-          (attackerSide === 2 && (isP2 || (g.p2IsBot && isP1)));
-        const hitId = typeof body.hitId === 'string' ? body.hitId : '';
-        if (!room.brawlExtras) room.brawlExtras = { processedHitIds: [] };
+      if (sub === 'vote_diff' && g.phase === 'DIFF_VOTE') {
+        const rawDiff = body.difficulty;
+        const diff: TdsDifficulty =
+          rawDiff === 'normal' || rawDiff === 'hard' || rawDiff === 'nightmare' ? rawDiff : 'easy';
+        g.diffVotes[playerId] = diff;
+        ensureVersionBump();
+        persistSnapshot(false);
+        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+      }
 
-        if (
-          authorized &&
-          roundSeq === g.roundSeq &&
-          hitId &&
-          !room.brawlExtras.processedHitIds.includes(hitId)
-        ) {
-          room.brawlExtras.processedHitIds.push(hitId);
-          if (room.brawlExtras.processedHitIds.length > 60) {
-            room.brawlExtras.processedHitIds = room.brawlExtras.processedHitIds.slice(-60);
-          }
+      if (sub === 'return_lobby') {
+        if (room.hostId !== playerId) {
+          return { ok: false, error: '방장만 대기실로 이동할 수 있습니다.', status: 403 };
+        }
+        g.phase = 'LOBBY';
+        g.phaseEndsAt = undefined;
+        g.wavePrepEndsAt = undefined;
+        g.enemies = [];
+        g.towers = [];
+        g.lastBanner = null;
+        ensureVersionBump();
+        persistSnapshot(true);
+        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+      }
 
-          if (typeof body.projId === 'string' && body.projId) {
-            g.projectiles = g.projectiles.filter((p) => p.id !== body.projId);
-          }
-
-          const victim = victimSide === 1 ? g.p1 : g.p2;
-          const attacker = attackerSide === 1 ? g.p1 : g.p2;
-          const kind: BrawlAttackKind =
-            body.kind === 'combo2' || body.kind === 'combo3' || body.kind === 'special'
-              ? body.kind
-              : 'combo1';
-          const baseDmg =
-            kind === 'special' ? 22 : kind === 'combo3' ? 14 : kind === 'combo2' ? 10 : 8;
-          const blocked = Boolean(victim.guarding);
-          const finalDmg = blocked ? Math.max(1, Math.round(baseDmg * 0.2)) : baseDmg;
-          const isHeavy = kind === 'combo3' || kind === 'special';
-
-          victim.hp = Math.max(0, victim.hp - finalDmg);
-          attacker.energy = Math.min(100, attacker.energy + (blocked ? 4 : 8));
-          victim.energy = Math.min(100, victim.energy + 5);
-
-          g.lastHit = {
-            hitSeq: (g.lastHit?.hitSeq ?? 0) + 1,
-            attackerSide,
-            victimSide,
-            kind,
-            damage: finalDmg,
-            blocked,
-            isHeavy,
-            x: Number.isFinite(Number(body.x)) ? Number(body.x) : victim.x,
-            y: Number.isFinite(Number(body.y)) ? Number(body.y) : victim.y - 44,
-            knockVx: Number.isFinite(Number(body.knockVx)) ? Number(body.knockVx) : 0,
-            knockVy: Number.isFinite(Number(body.knockVy)) ? Number(body.knockVy) : 0,
-            timestamp: now,
-          };
-
-          if (victim.hp <= 0) {
-            victim.action = 'ko';
-            victim.guarding = false;
-            if (attackerSide === 1) g.wins1 += 1;
-            else g.wins2 += 1;
-
-            const attackerName =
-              room.players.find((p) => p.id === attacker.id)?.nickname ??
-              (attackerSide === 1 ? 'Player 1' : 'Player 2');
-            g.phase = 'ROUND_END';
-            g.phaseEndsAt = now + 1500;
-            g.lastBanner =
-              g.wins1 >= g.targetWins || g.wins2 >= g.targetWins
-                ? `🏆 K.O.! ${attackerName} 승리!`
-                : `💥 K.O.! ${attackerName} 라운드 승!`;
-            g.projectiles = [];
-            persistSnapshot(true);
-          } else {
-            persistSnapshot(false);
-          }
-
+      if (sub === 'set_speed' && g.phase === 'PLAYING') {
+        if (room.hostId === playerId) {
+          g.speedMultiplier = body.speed === 2 ? 2 : 1;
           ensureVersionBump();
+          persistSnapshot(false);
+        }
+        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+      }
+
+      if (sub === 'set_waypoints' && g.phase === 'PLAYING') {
+        if (room.hostId === playerId) {
+          const mapId = (body.mapId as TdsMapId) ?? g.selectedMap;
+          if (!g.waypointOverrides) g.waypointOverrides = {};
+          if (body.lanes === null) {
+            delete g.waypointOverrides[mapId];
+          } else if (Array.isArray(body.lanes)) {
+            const sanitizedLanes = body.lanes
+              .filter((l: unknown): l is Array<{ x: number; y: number }> => Array.isArray(l) && l.length >= 2)
+              .map((l) =>
+                l.map((pt) => ({
+                  x: Math.max(-40, Math.min(1000, Math.round(Number(pt?.x) || 0))),
+                  y: Math.max(-40, Math.min(580, Math.round(Number(pt?.y) || 0))),
+                }))
+              );
+            if (sanitizedLanes.length > 0) {
+              g.waypointOverrides[mapId] = sanitizedLanes;
+            }
+          }
+          ensureVersionBump();
+          persistSnapshot(false);
+        }
+        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+      }
+
+      if ((sub === 'place_tower' || sub === 'bot_place') && g.phase === 'PLAYING') {
+        const ownerId =
+          sub === 'bot_place' && room.hostId === playerId && typeof body.botId === 'string'
+            ? body.botId
+            : playerId;
+        const ownerProg = room.tdsProgress![ownerId];
+        const towerId = body.towerId as TdsTowerId;
+        const spec = TDS_TOWER_COSTS_SRV[towerId];
+        if (!spec || !ownerProg || !ownerProg.equippedDeck.includes(towerId)) {
+          return { ok: false, error: '덱에 편성된 타워가 아닙니다.', status: 400 };
+        }
+        const ownedCount = g.towers.filter(
+          (t) => t.ownerId === ownerId && t.towerId === towerId
+        ).length;
+        if (ownedCount >= spec.maxPerPlayer) {
+          return {
+            ok: false,
+            error: `${spec.name}은(는) 플레이어당 최대 ${spec.maxPerPlayer}기까지 배치할 수 있습니다.`,
+            status: 400,
+          };
+        }
+        const x = Math.round(Number(body.x));
+        const y = Math.round(Number(body.y));
+        const customLanes = g.waypointOverrides?.[g.selectedMap];
+        if (!isValidTdsSpotServer(g.selectedMap, x, y, g.towers, customLanes)) {
+          return { ok: false, error: '배치 불가 구역(길, 장애물, 바다 등)이거나 타워가 겹칩니다.', status: 400 };
+        }
+        const cash = g.cashByPlayer[ownerId] ?? 0;
+        if (cash < spec.placeCost) {
+          return { ok: false, error: '자금($)이 부족합니다.', status: 400 };
+        }
+        g.cashByPlayer[ownerId] = cash - spec.placeCost;
+        g.towers.push({
+          id: makeId('twr'),
+          ownerId,
+          towerId,
+          x,
+          y,
+          level: 0,
+          totalSpent: spec.placeCost,
+          targetMode: 'first',
+          totalDamage: 0,
+        });
+        ensureVersionBump();
+        persistSnapshot(false);
+        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+      }
+
+      if ((sub === 'upgrade_tower' || sub === 'bot_upgrade') && g.phase === 'PLAYING') {
+        const ownerId =
+          sub === 'bot_upgrade' && room.hostId === playerId && typeof body.botId === 'string'
+            ? body.botId
+            : playerId;
+        const placedId = String(body.placedId ?? '');
+        const tower = g.towers.find((t) => t.id === placedId);
+        if (!tower || tower.ownerId !== ownerId) {
+          return { ok: false, error: '내 타워만 업그레이드할 수 있습니다.', status: 403 };
+        }
+        if (tower.level >= 5) {
+          return { ok: false, error: '이미 최고 레벨(Lv.5)입니다.', status: 400 };
+        }
+        const cost = TDS_TOWER_COSTS_SRV[tower.towerId].upgradeCosts[tower.level + 1] ?? 9999;
+        const cash = g.cashByPlayer[ownerId] ?? 0;
+        if (cash < cost) {
+          return { ok: false, error: `업그레이드 비용($${cost})이 부족합니다.`, status: 400 };
+        }
+        g.cashByPlayer[ownerId] = cash - cost;
+        tower.level += 1;
+        tower.totalSpent += cost;
+        if (tower.level === 3) {
+          g.lastBanner = `⚡ ${TDS_TOWER_COSTS_SRV[tower.towerId].name} Lv.3 히어로 각성!`;
+        }
+        ensureVersionBump();
+        persistSnapshot(false);
+        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+      }
+
+      if (sub === 'set_target' && g.phase === 'PLAYING') {
+        const placedId = String(body.placedId ?? '');
+        const mode: TdsTargetMode =
+          body.targetMode === 'strong' || body.targetMode === 'last' ? body.targetMode : 'first';
+        const tower = g.towers.find((t) => t.id === placedId);
+        if (tower && tower.ownerId === playerId) {
+          tower.targetMode = mode;
+          ensureVersionBump();
+          persistSnapshot(false);
+        }
+        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+      }
+
+      if (sub === 'sell_tower' && g.phase === 'PLAYING') {
+        const placedId = String(body.placedId ?? '');
+        const idx = g.towers.findIndex((t) => t.id === placedId);
+        if (idx >= 0) {
+          const tower = g.towers[idx];
+          if (tower.ownerId !== playerId) {
+            return { ok: false, error: '내 타워만 판매할 수 있습니다.', status: 403 };
+          }
+          const refund = Math.round(tower.totalSpent * 0.7);
+          g.cashByPlayer[playerId] = (g.cashByPlayer[playerId] ?? 0) + refund;
+          g.towers.splice(idx, 1);
+          ensureVersionBump();
+          persistSnapshot(false);
+        }
+        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+      }
+
+      if (sub === 'sync_sim' && g.phase === 'PLAYING' && room.hostId === playerId) {
+        const nextHp = Number(body.baseHp);
+        if (Number.isFinite(nextHp)) {
+          g.baseHp = Math.max(0, Math.min(g.maxBaseHp, Math.round(nextHp)));
+        }
+        if (Array.isArray(body.enemies) && g.waveStatus === 'ACTIVE') {
+          g.enemies = body.enemies.slice(0, 45);
+        } else if (g.waveStatus === 'PREP') {
+          g.enemies = [];
+        }
+        if (body.killCashDelta && typeof body.killCashDelta === 'object') {
+          for (const [pid, delta] of Object.entries(body.killCashDelta)) {
+            const d = Math.max(0, Math.round(Number(delta) || 0));
+            if (d > 0) g.cashByPlayer[pid] = (g.cashByPlayer[pid] ?? 0) + d;
+          }
+        }
+        if (body.damageDelta && typeof body.damageDelta === 'object') {
+          for (const [pid, delta] of Object.entries(body.damageDelta)) {
+            const d = Math.max(0, Math.round(Number(delta) || 0));
+            if (d > 0) g.damageByPlayer[pid] = (g.damageByPlayer[pid] ?? 0) + d;
+          }
+        }
+        if (body.killsDelta && typeof body.killsDelta === 'object') {
+          for (const [pid, delta] of Object.entries(body.killsDelta)) {
+            const d = Math.max(0, Math.round(Number(delta) || 0));
+            if (d > 0) g.killsByPlayer[pid] = (g.killsByPlayer[pid] ?? 0) + d;
+          }
+        }
+        g.simSeq = (g.simSeq ?? 0) + 1;
+        const diffMeta = TDS_DIFF_META_SRV[g.difficulty] ?? TDS_DIFF_META_SRV.easy;
+
+        if (g.baseHp <= 0 && !g.rewardsGranted) {
+          g.phase = 'DEFEAT';
+          g.rewardsGranted = true;
+          g.enemies = [];
+          const defeatReward = Math.max(0, g.wave * diffMeta.defeatPerWave);
+          for (const p of room.players) {
+            const prog = room.tdsProgress![p.id];
+            if (prog) {
+              prog.coins += defeatReward;
+              prog.version += 1;
+              prog.updatedAt = now;
+            }
+          }
+          g.lastRewardCoins = defeatReward;
+          g.lastBanner = `💥 기지가 함락되었습니다! (도달 보상 +${defeatReward} 코인)`;
+          pushMessage(room, {
+            type: 'system',
+            senderId: 'system',
+            senderName: '픽셀 디펜스',
+            content: `💥 WAVE ${g.wave}에서 기지가 함락되었습니다. (보상 +${defeatReward} 코인)`,
+          });
+          ensureVersionBump();
+          persistSnapshot(true);
+          return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+        }
+
+        if (body.waveCleared && Number(body.clearedWave) === g.wave) {
+          const clearedWave = g.wave;
+          const playerCount = Math.max(1, room.players.length);
+          const totalWaveCash = 40 + clearedWave * 6;
+          const baseWaveCash = Math.max(1, Math.floor(totalWaveCash / playerCount));
+          for (const p of room.players) {
+            g.cashByPlayer[p.id] = (g.cashByPlayer[p.id] ?? 0) + baseWaveCash;
+          }
+          for (const tw of g.towers) {
+            if (tw.towerId === 'siyoon') {
+              const sBonus = getTdsSiyoonWaveCash(tw.level);
+              g.cashByPlayer[tw.ownerId] = (g.cashByPlayer[tw.ownerId] ?? 0) + sBonus;
+            }
+          }
+
+          if (clearedWave >= g.maxWaves && !g.rewardsGranted) {
+            const clearCoins = diffMeta.clearCoins;
+            g.phase = 'VICTORY';
+            g.rewardsGranted = true;
+            g.enemies = [];
+            for (const p of room.players) {
+              const prog = room.tdsProgress![p.id];
+              if (prog) {
+                prog.coins += clearCoins;
+                prog.version += 1;
+                prog.updatedAt = now;
+              }
+            }
+            g.lastRewardCoins = clearCoins;
+            g.lastBanner = `🏆 ${g.maxWaves} 웨이브 완전 방어! (+${clearCoins} 코인)`;
+            pushMessage(room, {
+              type: 'system',
+              senderId: 'system',
+              senderName: '픽셀 디펜스',
+              content: `🏆 ${g.maxWaves}웨이브 방어 대성공! 모든 참여자가 +${clearCoins} 코인을 획득했습니다!`,
+            });
+            ensureVersionBump();
+            persistSnapshot(true);
+            return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+          } else {
+            g.wave += 1;
+            g.waveStatus = 'PREP';
+            g.wavePrepEndsAt = now + 3_500;
+            g.enemies = [];
+            g.lastBanner = `✅ WAVE ${clearedWave} 클리어! (+$${baseWaveCash})`;
+          }
+          ensureVersionBump();
+          persistSnapshot(true);
+          return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+        }
+
+        ensureVersionBump();
+        persistSnapshot(false);
+        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+      }
+
+      if (sub === 'dev_add_coins' || sub === 'dev_add_cash' || sub === 'dev_skip_wave') {
+        if (String(body.devKey ?? '') !== 'qlqjs') {
+          return { ok: false, error: '권한이 없습니다.', status: 403 };
+        }
+        if (sub === 'dev_add_coins' && myProg) {
+          myProg.coins += 1000;
+          myProg.version += 1;
+          myProg.updatedAt = now;
+          ensureVersionBump();
+          persistSnapshot(true);
+          return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+        }
+        if (sub === 'dev_add_cash' && g.phase === 'PLAYING') {
+          g.cashByPlayer[playerId] = (g.cashByPlayer[playerId] ?? 0) + 5000;
+          g.lastBanner = `💵 +$5,000 전투돈 지급됨`;
+          ensureVersionBump();
+          persistSnapshot(false);
+          return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+        }
+        if (sub === 'dev_skip_wave' && g.phase === 'PLAYING') {
+          const skippedWave = g.wave;
+          g.enemies = [];
+          g.simSeq = (g.simSeq ?? 0) + 1;
+          const diffMeta = TDS_DIFF_META_SRV[g.difficulty] ?? TDS_DIFF_META_SRV.easy;
+
+          if (skippedWave >= g.maxWaves && !g.rewardsGranted) {
+            const clearCoins = diffMeta.clearCoins;
+            g.phase = 'VICTORY';
+            g.rewardsGranted = true;
+            for (const p of room.players) {
+              const prog = room.tdsProgress![p.id];
+              if (prog) {
+                prog.coins += clearCoins;
+                prog.version += 1;
+                prog.updatedAt = now;
+              }
+            }
+            g.lastRewardCoins = clearCoins;
+            g.lastBanner = `🏆 ${g.maxWaves} 웨이브 완전 방어! (+${clearCoins} 코인)`;
+          } else {
+            g.wave = Math.min(g.maxWaves, skippedWave + 1);
+            g.waveStatus = 'PREP';
+            g.wavePrepEndsAt = now + 2_000;
+            g.lastBanner = `⏭️ WAVE ${skippedWave} 스킵 → WAVE ${g.wave}`;
+          }
+          ensureVersionBump();
+          persistSnapshot(true);
+          return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
         }
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }

@@ -88,25 +88,20 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       if (g.aliveIds.includes(pid)) return { label: '생존', tone: 'text-emerald-300' };
       return { label: '탈락', tone: 'text-zinc-500' };
     }
-    if (g.type === 'pico') {
-      const pp = g.players[pid];
-      if (!pp) return { label: '대기 중', tone: 'text-zinc-500' };
-      if (pp.enteredDoor) return { label: `🚪 도착 · ${g.stage}탄`, tone: 'text-emerald-300' };
-      if (!pp.alive) return { label: '💫 리스폰 중', tone: 'text-amber-300' };
-      return { label: `🐱 ${g.stage}스테이지`, tone: 'text-amber-300' };
-    }
-    if (g.type === 'farm') {
-      return { label: `🌾 ${g.gold}G · Lv.${g.milestoneLevel}`, tone: 'text-emerald-300' };
-    }
     if (g.type === 'badminton') {
       if (pid === g.p1Id) return { label: `🏸 헤드밴드 · ${g.score1}점`, tone: 'text-zinc-100' };
       if (pid === g.p2Id) return { label: `🏸 레드캡 · ${g.score2}점`, tone: 'text-rose-300' };
       return { label: '관전자', tone: 'text-zinc-500' };
     }
-    if (g.type === 'brawl') {
-      if (pid === g.p1Id) return { label: `🥊 블루 · ${g.wins1}승 (${Math.ceil(g.p1.hp)}HP)`, tone: 'text-sky-300' };
-      if (pid === g.p2Id) return { label: `🥊 레드 · ${g.wins2}승 (${Math.ceil(g.p2.hp)}HP)`, tone: 'text-rose-300' };
-      return { label: '관전자', tone: 'text-zinc-500' };
+    if (g.type === 'tds') {
+      const coins = room.tdsProgress?.[pid]?.coins ?? 0;
+      if (g.phase === 'PLAYING') {
+        return {
+          label: `🛡️ W.${g.wave}/${g.maxWaves} · $${g.cashByPlayer[pid] ?? 0}`,
+          tone: 'text-amber-300',
+        };
+      }
+      return { label: `🛡️ 🪙 ${coins} 코인`, tone: 'text-emerald-300' };
     }
     return null;
   };

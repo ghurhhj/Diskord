@@ -293,6 +293,56 @@ class SoundFX {
     this.tone(90, 0.42, 'triangle', 0.2, 0.04);
     this.tone(55, 0.5, 'sine', 0.18, 0.1);
   }
+
+  playTdsPlace() {
+    this.tone(440, 0.06, 'triangle', 0.09, 0);
+    this.tone(660, 0.075, 'triangle', 0.08, 0.045);
+  }
+
+  playTdsUpgrade() {
+    this.tone(523.25, 0.06, 'triangle', 0.08, 0);
+    this.tone(659.25, 0.08, 'triangle', 0.09, 0.045);
+    this.tone(783.99, 0.11, 'triangle', 0.09, 0.09);
+  }
+
+  playTdsAwaken() {
+    this.tone(523.25, 0.09, 'triangle', 0.11, 0);
+    this.tone(659.25, 0.09, 'triangle', 0.11, 0.065);
+    this.tone(783.99, 0.11, 'triangle', 0.12, 0.13);
+    this.tone(1046.5, 0.24, 'sine', 0.14, 0.195);
+  }
+
+  playTdsBuy() {
+    this.tone(880, 0.07, 'sine', 0.08, 0);
+    this.tone(1318.5, 0.14, 'triangle', 0.1, 0.055);
+  }
+
+  playTdsWave() {
+    this.tone(330, 0.1, 'triangle', 0.09, 0);
+    this.tone(440, 0.15, 'triangle', 0.1, 0.085);
+  }
+
+  playTdsShot(kind: 'seed' | 'bark' | 'sniper' | 'web' | 'laser' | 'thunder' | 'magic') {
+    if (kind === 'seed') {
+      this.tone(680, 0.025, 'square', 0.025, 0);
+    } else if (kind === 'bark') {
+      this.tone(180, 0.07, 'triangle', 0.065, 0);
+      this.tone(120, 0.08, 'sawtooth', 0.035, 0.015);
+    } else if (kind === 'sniper') {
+      this.tone(980, 0.05, 'sawtooth', 0.04, 0);
+      this.tone(420, 0.06, 'triangle', 0.04, 0.012);
+    } else if (kind === 'web') {
+      this.tone(560, 0.045, 'sine', 0.04, 0);
+    } else if (kind === 'laser') {
+      this.tone(760, 0.06, 'sawtooth', 0.04, 0);
+      this.tone(1180, 0.05, 'sine', 0.035, 0.015);
+    } else if (kind === 'thunder') {
+      this.tone(240, 0.08, 'sawtooth', 0.055, 0);
+      this.tone(820, 0.06, 'square', 0.03, 0.015);
+    } else {
+      this.tone(620, 0.06, 'sine', 0.04, 0);
+    }
+  }
 }
 
 export const soundFX = new SoundFX();
