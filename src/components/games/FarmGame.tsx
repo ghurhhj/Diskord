@@ -195,6 +195,13 @@ const FALLBACK_FARM: FarmState = {
 interface RemoteFarmCat {
   x: number;
   y: number;
+  prevX: number;
+  prevY: number;
+  targetX: number;
+  targetY: number;
+  vx: number;
+  vy: number;
+  lastSyncAt: number;
   facing: 1 | -1;
   color: string;
   carrying: FarmCarryingItem;
@@ -263,6 +270,225 @@ function describeCarrying(item: FarmCarryingItem, cartLevel: number): string {
   return `${names} (${item.items.length}/${cap})`;
 }
 
+function getFarmStateVersion(g: FarmState): number {
+  return typeof g.stateVersion === 'number' && Number.isFinite(g.stateVersion)
+    ? g.stateVersion
+    : g.tickSeq + 1;
+}
+
+function addLocalCargoToBasket(sim: FarmSim, cargo: FarmCargoItem): boolean {
+  const cap = Math.min(3, 1 + sim.cartLevel);
+  const cur = sim.myCat.carrying;
+  if (!cur) {
+    sim.myCat.carrying = { kind: 'basket', items: [cargo] };
+    return true;
+  }
+  if (cur.kind === 'basket' && cur.items.length < cap) {
+    sim.myCat.carrying = { kind: 'basket', items: [...cur.items, cargo] };
+    return true;
+  }
+  return false;
+}
+
+function applyOptimisticFarmInteract(sim: FarmSim): boolean {
+  const cx = sim.myCat.x + CAT_SIZE / 2;
+  const cy = sim.myCat.y + CAT_SIZE / 2;
+  const INTERACT_RADIUS = 68;
+
+  type Candidate =
+    | { kind: 'bin'; dist: number }
+    | { kind: 'kitchen'; dist: number }
+    | { kind: 'coop'; dist: number }
+    | { kind: 'barn'; dist: number }
+    | { kind: 'well'; dist: number }
+    | { kind: 'seed'; cropKey: FarmCropType; unlockLevel: number; dist: number }
+    | { kind: 'plot'; plot: FarmPlotState; dist: number };
+
+  const candidates: Candidate[] = [];
+
+  const dBin = Math.hypot(cx - BIN_POS.x, cy - BIN_POS.y);
+  if (dBin <= INTERACT_RADIUS) candidates.push({ kind: 'bin', dist: dBin });
+
+  const dKitchen = Math.hypot(cx - KITCHEN_POS.x, cy - KITCHEN_POS.y);
+  if (dKitchen <= INTERACT_RADIUS) candidates.push({ kind: 'kitchen', dist: dKitchen });
+
+  const dCoop = Math.hypot(cx - COOP_POS.x, cy - COOP_POS.y);
+  if (dCoop <= INTERACT_RADIUS) candidates.push({ kind: 'coop', dist: dCoop });
+
+  const dBarn = Math.hypot(cx - BARN_POS.x, cy - BARN_POS.y);
+  if (dBarn <= INTERACT_RADIUS) candidates.push({ kind: 'barn', dist: dBarn });
+
+  const dWell = Math.hypot(cx - WELL_POS.x, cy - WELL_POS.y);
+  if (dWell <= INTERACT_RADIUS) candidates.push({ kind: 'well', dist: dWell });
+
+  for (const [cropKey, meta] of Object.entries(CROP_META) as Array<
+    [FarmCropType, (typeof CROP_META)[FarmCropType]]
+  >) {
+    const dSeed = Math.hypot(cx - meta.x, cy - meta.y);
+    if (dSeed <= INTERACT_RADIUS) {
+      candidates.push({ kind: 'seed', cropKey, unlockLevel: meta.unlockLevel, dist: dSeed });
+    }
+  }
+
+  for (const plot of sim.plots) {
+    if (!plot.unlocked) continue;
+    const pcx = plot.x + PLOT_SIZE / 2;
+    const pcy = plot.y + PLOT_SIZE / 2;
+    const dPlot = Math.hypot(cx - pcx, cy - pcy);
+    if (dPlot <= INTERACT_RADIUS) {
+      candidates.push({ kind: 'plot', plot, dist: dPlot });
+    }
+  }
+
+  if (candidates.length === 0) return false;
+  candidates.sort((a, b) => a.dist - b.dist);
+  const target = candidates[0];
+  const carrying = sim.myCat.carrying;
+
+  if (target.kind === 'bin') {
+    if (carrying?.kind === 'basket' && carrying.items.length > 0) {
+      sim.myCat.carrying = null;
+      return true;
+    }
+    return false;
+  }
+
+  if (target.kind === 'kitchen') {
+    if (!carrying && sim.kitchenSlots.length > 0) {
+      const taken = sim.kitchenSlots.pop()!;
+      addLocalCargoToBasket(sim, taken);
+      return true;
+    }
+    if (carrying?.kind === 'basket' && carrying.items.length > 0) {
+      const rawIdx = carrying.items.findIndex((it) => it.category !== 'dish');
+      if (rawIdx !== -1 && sim.kitchenSlots.length < 4) {
+        const nextItems = [...carrying.items];
+        const [moved] = nextItems.splice(rawIdx, 1);
+        sim.kitchenSlots.push(moved);
+        sim.myCat.carrying = nextItems.length > 0 ? { kind: 'basket', items: nextItems } : null;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  if (target.kind === 'coop') {
+    if (!sim.coop.unlocked) return false;
+    if (sim.coop.ready) {
+      if (addLocalCargoToBasket(sim, { category: 'product', item: 'egg', golden: false })) {
+        sim.coop.ready = false;
+        sim.coop.progress = 0;
+        return true;
+      }
+      return false;
+    }
+    if (carrying?.kind === 'basket') {
+      const cropIdx = carrying.items.findIndex((it) => it.category === 'crop');
+      if (cropIdx !== -1) {
+        const nextItems = [...carrying.items];
+        nextItems.splice(cropIdx, 1);
+        sim.myCat.carrying = nextItems.length > 0 ? { kind: 'basket', items: nextItems } : null;
+        sim.coop.progress = Math.min(1, sim.coop.progress + 0.45);
+        if (sim.coop.progress >= 1) sim.coop.ready = true;
+        return true;
+      }
+    } else if (carrying?.kind === 'seed' && carrying.count > 0) {
+      const nextCount = carrying.count - 1;
+      sim.myCat.carrying = nextCount > 0 ? { ...carrying, count: nextCount } : null;
+      sim.coop.progress = Math.min(1, sim.coop.progress + 0.3);
+      if (sim.coop.progress >= 1) sim.coop.ready = true;
+      return true;
+    }
+    return false;
+  }
+
+  if (target.kind === 'barn') {
+    if (!sim.barn.unlocked) return false;
+    if (sim.barn.ready) {
+      if (addLocalCargoToBasket(sim, { category: 'product', item: 'milk', golden: false })) {
+        sim.barn.ready = false;
+        sim.barn.progress = 0;
+        return true;
+      }
+      return false;
+    }
+    if (carrying?.kind === 'basket') {
+      const cropIdx = carrying.items.findIndex((it) => it.category === 'crop');
+      if (cropIdx !== -1) {
+        const nextItems = [...carrying.items];
+        nextItems.splice(cropIdx, 1);
+        sim.myCat.carrying = nextItems.length > 0 ? { kind: 'basket', items: nextItems } : null;
+        sim.barn.progress = Math.min(1, sim.barn.progress + 0.45);
+        if (sim.barn.progress >= 1) sim.barn.ready = true;
+        return true;
+      }
+    } else if (carrying?.kind === 'seed' && carrying.count > 0) {
+      const nextCount = carrying.count - 1;
+      sim.myCat.carrying = nextCount > 0 ? { ...carrying, count: nextCount } : null;
+      sim.barn.progress = Math.min(1, sim.barn.progress + 0.3);
+      if (sim.barn.progress >= 1) sim.barn.ready = true;
+      return true;
+    }
+    return false;
+  }
+
+  if (target.kind === 'well') {
+    if (carrying?.kind !== 'basket') {
+      sim.myCat.carrying = { kind: 'water', charges: 5 };
+      return true;
+    }
+    return false;
+  }
+
+  if (target.kind === 'seed') {
+    if (sim.seedLevel < target.unlockLevel) return false;
+    if (carrying?.kind !== 'basket') {
+      sim.myCat.carrying = { kind: 'seed', crop: target.cropKey, count: 4 };
+      return true;
+    }
+    return false;
+  }
+
+  const plot = target.plot;
+  if (plot.crop && plot.ready) {
+    if (
+      addLocalCargoToBasket(sim, {
+        category: 'crop',
+        item: plot.crop,
+        golden: Boolean(plot.golden),
+      })
+    ) {
+      plot.crop = null;
+      plot.progress = 0;
+      plot.watered = false;
+      plot.ready = false;
+      plot.golden = false;
+      return true;
+    }
+    return false;
+  }
+
+  if (!plot.crop && carrying?.kind === 'seed' && carrying.count > 0) {
+    plot.crop = carrying.crop;
+    plot.progress = 0;
+    plot.watered = sim.activeEvent?.kind === 'rain';
+    plot.ready = false;
+    plot.golden = false;
+    const nextCount = carrying.count - 1;
+    sim.myCat.carrying = nextCount > 0 ? { ...carrying, count: nextCount } : null;
+    return true;
+  }
+
+  if (plot.crop && !plot.ready && !plot.watered && carrying?.kind === 'water' && carrying.charges > 0) {
+    plot.watered = true;
+    const nextCharges = carrying.charges - 1;
+    sim.myCat.carrying = nextCharges > 0 ? { kind: 'water', charges: nextCharges } : null;
+    return true;
+  }
+
+  return false;
+}
+
 export const FarmGame: React.FC<FarmGameProps> = React.memo(
   ({ latestRoomRef, myId, onAction, onRematch, onEndGame }) => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -320,8 +546,12 @@ export const FarmGame: React.FC<FarmGameProps> = React.memo(
       x: simRef.current.myCat.x,
       y: simRef.current.myCat.y,
     });
+    const lastSentStoppedRef = useRef<boolean>(true);
     const lastSyncSentAtRef = useRef(0);
     const syncInFlightRef = useRef(false);
+    const interactInFlightRef = useRef(0);
+    const localActionHoldUntilRef = useRef(0);
+    const minExpectedVerRef = useRef(getFarmStateVersion(initialGame));
     const prevGoldRef = useRef(initialGame.gold);
     const prevMilestoneRef = useRef(initialGame.milestoneLevel);
 
@@ -352,8 +582,20 @@ export const FarmGame: React.FC<FarmGameProps> = React.memo(
     }));
 
     const triggerInteract = useCallback(() => {
-      const cat = simRef.current.myCat;
+      const sim = simRef.current;
+      const cat = sim.myCat;
+      const didMutate = applyOptimisticFarmInteract(sim);
       soundFX.playPop();
+      interactInFlightRef.current += 1;
+      localActionHoldUntilRef.current = performance.now() + 1400;
+      if (didMutate) {
+        const nextVer = Math.max(minExpectedVerRef.current, getFarmStateVersion(serverGameRef.current)) + 1;
+        minExpectedVerRef.current = nextVer;
+        serverGameRef.current = {
+          ...serverGameRef.current,
+          stateVersion: nextVer,
+        };
+      }
       onActionRef
         .current('interact', {
           x: Math.round(cat.x * 10) / 10,
@@ -363,38 +605,93 @@ export const FarmGame: React.FC<FarmGameProps> = React.memo(
         .then((updatedRoom) => {
           if (updatedRoom && updatedRoom.activeGame?.type === 'farm') {
             const g = updatedRoom.activeGame;
-            const me = g.players[myIdRef.current];
-            if (me) {
-              simRef.current.myCat.carrying = me.carrying;
+            const gVer = getFarmStateVersion(g);
+            if (gVer >= minExpectedVerRef.current) {
+              minExpectedVerRef.current = gVer;
+              serverGameRef.current = g;
+              lastSeenTickRef.current = g.tickSeq;
             }
-            simRef.current.kitchenSlots = [...(g.kitchenSlots ?? [])];
+            if (interactInFlightRef.current <= 1) {
+              const me = g.players[myIdRef.current];
+              if (me) {
+                simRef.current.myCat.carrying = me.carrying;
+              }
+              simRef.current.kitchenSlots = [...(g.kitchenSlots ?? [])];
+              simRef.current.plots = g.plots.map((p) => ({ ...p }));
+              simRef.current.coop = g.coop ? { ...g.coop } : simRef.current.coop;
+              simRef.current.barn = g.barn ? { ...g.barn } : simRef.current.barn;
+              simRef.current.gold = g.gold;
+              localActionHoldUntilRef.current = 0;
+            }
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          localActionHoldUntilRef.current = 0;
+        })
+        .finally(() => {
+          interactInFlightRef.current = Math.max(0, interactInFlightRef.current - 1);
+        });
     }, []);
 
     const handleKitchenTakeBack = useCallback(() => {
       soundFX.playPop();
+      interactInFlightRef.current += 1;
+      localActionHoldUntilRef.current = performance.now() + 1400;
+      const nextVer = Math.max(minExpectedVerRef.current, getFarmStateVersion(serverGameRef.current)) + 1;
+      minExpectedVerRef.current = nextVer;
       onActionRef
         .current('kitchenTakeBack')
         .then((updatedRoom) => {
           if (updatedRoom && updatedRoom.activeGame?.type === 'farm') {
             const g = updatedRoom.activeGame;
+            minExpectedVerRef.current = Math.max(minExpectedVerRef.current, getFarmStateVersion(g));
+            serverGameRef.current = g;
+            lastSeenTickRef.current = g.tickSeq;
             const me = g.players[myIdRef.current];
             if (me) {
               simRef.current.myCat.carrying = me.carrying;
             }
             simRef.current.kitchenSlots = [...(g.kitchenSlots ?? [])];
+            localActionHoldUntilRef.current = 0;
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          localActionHoldUntilRef.current = 0;
+        })
+        .finally(() => {
+          interactInFlightRef.current = Math.max(0, interactInFlightRef.current - 1);
+        });
     }, []);
 
     const triggerDrop = useCallback(() => {
       if (!simRef.current.myCat.carrying) return;
       soundFX.playTick();
       simRef.current.myCat.carrying = null;
-      onActionRef.current('drop').catch(() => {});
+      interactInFlightRef.current += 1;
+      localActionHoldUntilRef.current = performance.now() + 1400;
+      const nextVer = Math.max(minExpectedVerRef.current, getFarmStateVersion(serverGameRef.current)) + 1;
+      minExpectedVerRef.current = nextVer;
+      onActionRef
+        .current('drop')
+        .then((updatedRoom) => {
+          if (updatedRoom && updatedRoom.activeGame?.type === 'farm') {
+            const g = updatedRoom.activeGame;
+            minExpectedVerRef.current = Math.max(minExpectedVerRef.current, getFarmStateVersion(g));
+            serverGameRef.current = g;
+            lastSeenTickRef.current = g.tickSeq;
+            const me = g.players[myIdRef.current];
+            if (me) {
+              simRef.current.myCat.carrying = me.carrying;
+            }
+            localActionHoldUntilRef.current = 0;
+          }
+        })
+        .catch(() => {
+          localActionHoldUntilRef.current = 0;
+        })
+        .finally(() => {
+          interactInFlightRef.current = Math.max(0, interactInFlightRef.current - 1);
+        });
     }, []);
 
     const handleUpgrade = useCallback(
@@ -471,9 +768,8 @@ export const FarmGame: React.FC<FarmGameProps> = React.memo(
         const g = room.activeGame;
         const nextIsHost = room.hostId === myIdRef.current;
         isHostRef.current = nextIsHost;
-        const myServer = g.players[myIdRef.current];
         const cartLevel = g.cartLevel ?? 0;
-        const carryingText = describeCarrying(myServer?.carrying ?? simRef.current.myCat.carrying, cartLevel);
+        const carryingText = describeCarrying(simRef.current.myCat.carrying, cartLevel);
         const nowMs = Date.now();
         const activeEventLabel = g.activeEvent?.label ?? '';
         const activeEventKind = g.activeEvent?.kind ?? '';
@@ -554,9 +850,14 @@ export const FarmGame: React.FC<FarmGameProps> = React.memo(
         isHostRef.current = room.hostId === myIdRef.current;
 
         const g = room.activeGame;
-        if (g.tickSeq === lastSeenTickRef.current) return;
+        const incomingVer = getFarmStateVersion(g);
+        if (incomingVer < minExpectedVerRef.current) return;
+        if (g.tickSeq === lastSeenTickRef.current && incomingVer <= getFarmStateVersion(serverGameRef.current)) {
+          return;
+        }
         lastSeenTickRef.current = g.tickSeq;
         serverGameRef.current = g;
+        minExpectedVerRef.current = Math.max(minExpectedVerRef.current, incomingVer);
 
         if (g.gold > prevGoldRef.current) {
           soundFX.playPop();
@@ -577,34 +878,60 @@ export const FarmGame: React.FC<FarmGameProps> = React.memo(
         sim.sprinklerLevel = g.sprinklerLevel;
         sim.cartLevel = g.cartLevel ?? 0;
         sim.bootLevel = g.bootLevel;
-        sim.coop = g.coop ? { ...g.coop } : { unlocked: false, progress: 0, ready: false, fedBoostUntil: 0 };
-        sim.barn = g.barn ? { ...g.barn } : { unlocked: false, progress: 0, ready: false, fedBoostUntil: 0 };
-        sim.kitchenSlots = [...(g.kitchenSlots ?? [])];
         sim.activeEvent = g.activeEvent ? { ...g.activeEvent } : null;
-        sim.plots = g.plots.map((p) => ({ ...p }));
 
-        const myServer = g.players[myIdRef.current];
-        if (myServer) {
-          sim.myCat.carrying = myServer.carrying;
+        const holdActive =
+          interactInFlightRef.current > 0 || performance.now() < localActionHoldUntilRef.current;
+        if (!holdActive) {
+          sim.coop = g.coop ? { ...g.coop } : { unlocked: false, progress: 0, ready: false, fedBoostUntil: 0 };
+          sim.barn = g.barn ? { ...g.barn } : { unlocked: false, progress: 0, ready: false, fedBoostUntil: 0 };
+          sim.kitchenSlots = [...(g.kitchenSlots ?? [])];
+          sim.plots = g.plots.map((p) => ({ ...p }));
+
+          const myServer = g.players[myIdRef.current];
+          if (myServer) {
+            sim.myCat.carrying = myServer.carrying;
+          }
         }
 
+        const syncPerfNow = performance.now();
         const nextRemoteIds = new Set<string>();
         for (const [pid, sp] of Object.entries(g.players)) {
           if (pid === myIdRef.current) continue;
           nextRemoteIds.add(pid);
-          if (!sim.remoteCats[pid]) {
+          const existing = sim.remoteCats[pid];
+          if (!existing) {
             sim.remoteCats[pid] = {
               x: sp.x,
               y: sp.y,
+              prevX: sp.x,
+              prevY: sp.y,
+              targetX: sp.x,
+              targetY: sp.y,
+              vx: sp.vx ?? 0,
+              vy: sp.vy ?? 0,
+              lastSyncAt: syncPerfNow,
               facing: sp.facing,
               color: sp.color,
               carrying: sp.carrying,
               walkPhase: 0,
             };
           } else {
-            sim.remoteCats[pid].facing = sp.facing;
-            sim.remoteCats[pid].color = sp.color;
-            sim.remoteCats[pid].carrying = sp.carrying;
+            if (
+              existing.targetX !== sp.x ||
+              existing.targetY !== sp.y ||
+              existing.vx !== (sp.vx ?? 0) ||
+              existing.vy !== (sp.vy ?? 0)
+            ) {
+              existing.targetX = sp.x;
+              existing.targetY = sp.y;
+              existing.vx = sp.vx ?? 0;
+              existing.vy = sp.vy ?? 0;
+              existing.lastSyncAt = syncPerfNow;
+            }
+            existing.facing = sp.facing;
+            existing.color = sp.color;
+            existing.carrying = sp.carrying;
           }
         }
         for (const pid of Object.keys(sim.remoteCats)) {
@@ -985,14 +1312,24 @@ export const FarmGame: React.FC<FarmGameProps> = React.memo(
         const sim = simRef.current;
         sim.elapsed += dt;
 
-        // 1. Lerp remote cats & bots
-        const g = serverGameRef.current;
-        for (const [pid, rc] of Object.entries(sim.remoteCats)) {
-          const sp = g.players[pid];
-          if (!sp) continue;
-          rc.x += (sp.x - rc.x) * 0.22;
-          rc.y += (sp.y - rc.y) * 0.22;
-          if (Math.hypot(sp.vx, sp.vy) > 10) {
+        // 1. Smooth velocity-extrapolated lerp (capped at 150ms) for remote cats & bots
+        const nowPerf = performance.now();
+        const remoteAlpha = 1 - Math.exp(-15 * dt);
+        for (const rc of Object.values(sim.remoteCats)) {
+          rc.prevX = rc.x;
+          rc.prevY = rc.y;
+          const distToTarget = Math.hypot(rc.targetX - rc.x, rc.targetY - rc.y);
+          if (distToTarget > 220) {
+            rc.x = rc.targetX;
+            rc.y = rc.targetY;
+          } else {
+            const extrapSec = Math.min(0.15, Math.max(0, (nowPerf - rc.lastSyncAt) / 1000));
+            const predX = Math.max(12, Math.min(WORLD_W - CAT_SIZE - 12, rc.targetX + rc.vx * extrapSec));
+            const predY = Math.max(16, Math.min(WORLD_H - CAT_SIZE - 12, rc.targetY + rc.vy * extrapSec));
+            rc.x += (predX - rc.x) * remoteAlpha;
+            rc.y += (predY - rc.y) * remoteAlpha;
+          }
+          if (Math.hypot(rc.x - rc.prevX, rc.y - rc.prevY) > 0.25 || Math.hypot(rc.vx, rc.vy) > 10) {
             rc.walkPhase += dt * 14;
           }
         }
@@ -1047,7 +1384,9 @@ export const FarmGame: React.FC<FarmGameProps> = React.memo(
           cat.vy = 0;
         }
 
-        // 4. Throttled 10Hz sync ONLY when moved > 2px
+        // 4. Fast 85ms sync while moving + settle sync on stop (paused while interact is in flight)
+        const isMoving = dx !== 0 || dy !== 0;
+        const stoppedJustNow = !lastSentStoppedRef.current && !isMoving;
         const movedDist = Math.hypot(
           cat.x - lastSentPosRef.current.x,
           cat.y - lastSentPosRef.current.y
@@ -1055,12 +1394,13 @@ export const FarmGame: React.FC<FarmGameProps> = React.memo(
         const nowMs = performance.now();
         if (
           !syncInFlightRef.current &&
-          movedDist > 2 &&
-          nowMs - lastSyncSentAtRef.current >= 100
+          interactInFlightRef.current === 0 &&
+          (stoppedJustNow || ((isMoving || movedDist > 1.5) && nowMs - lastSyncSentAtRef.current >= 85))
         ) {
           syncInFlightRef.current = true;
           lastSyncSentAtRef.current = nowMs;
           lastSentPosRef.current = { x: cat.x, y: cat.y };
+          lastSentStoppedRef.current = !isMoving;
           onActionRef
             .current('sync', {
               x: Math.round(cat.x * 10) / 10,

@@ -75,6 +75,20 @@ const GAMES: GameMeta[] = [
     minPlayers: 1,
     desc: '6종 작물 · 가축 · 요리 · 협동 농장',
   },
+  {
+    type: 'badminton',
+    icon: '🏸',
+    name: '스틱맨 배드민턴',
+    minPlayers: 2,
+    desc: '7점 선승 · 점프 스매시 · 벽 쿠션',
+  },
+  {
+    type: 'brawl',
+    icon: '🥊',
+    name: '스틱맨 격투 배틀',
+    minPlayers: 2,
+    desc: '3판 2선승 · 3단 콤보 · 가드 · 장풍',
+  },
 ];
 
 interface LobbyCenterProps {
@@ -193,7 +207,10 @@ export const LobbyCenter: React.FC<LobbyCenterProps> = ({
         <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-6 gap-2">
           {GAMES.map((g) => {
             const enough = room.players.length >= g.minPlayers;
-            const allowClickAnyway = isHost && g.type === 'pico' && !enough;
+            const allowClickAnyway =
+              isHost &&
+              (g.type === 'pico' || g.type === 'badminton' || g.type === 'brawl') &&
+              !enough;
             const disabled = !isHost || (!enough && !allowClickAnyway);
             return (
               <button
@@ -204,6 +221,10 @@ export const LobbyCenter: React.FC<LobbyCenterProps> = ({
                 title={
                   !enough && g.type === 'pico'
                     ? '👥 피코 파크는 2명 이상부터 시작할 수 있습니다!'
+                    : !enough && g.type === 'badminton'
+                    ? '🏸 스틱맨 배드민턴은 2명 이상부터 시작할 수 있습니다! (테스트 봇 추가 가능)'
+                    : !enough && g.type === 'brawl'
+                    ? '🥊 스틱맨 격투 배틀은 2명 이상부터 시작할 수 있습니다! (테스트 봇 추가 가능)'
                     : undefined
                 }
                 className={`group text-left p-2.5 rounded-xl border transition-all flex flex-col justify-between min-h-[82px] ${

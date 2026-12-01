@@ -98,6 +98,16 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     if (g.type === 'farm') {
       return { label: `🌾 ${g.gold}G · Lv.${g.milestoneLevel}`, tone: 'text-emerald-300' };
     }
+    if (g.type === 'badminton') {
+      if (pid === g.p1Id) return { label: `🏸 헤드밴드 · ${g.score1}점`, tone: 'text-zinc-100' };
+      if (pid === g.p2Id) return { label: `🏸 레드캡 · ${g.score2}점`, tone: 'text-rose-300' };
+      return { label: '관전자', tone: 'text-zinc-500' };
+    }
+    if (g.type === 'brawl') {
+      if (pid === g.p1Id) return { label: `🥊 블루 · ${g.wins1}승 (${Math.ceil(g.p1.hp)}HP)`, tone: 'text-sky-300' };
+      if (pid === g.p2Id) return { label: `🥊 레드 · ${g.wins2}승 (${Math.ceil(g.p2.hp)}HP)`, tone: 'text-rose-300' };
+      return { label: '관전자', tone: 'text-zinc-500' };
+    }
     return null;
   };
 

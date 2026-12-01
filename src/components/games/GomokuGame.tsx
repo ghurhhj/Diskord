@@ -168,11 +168,20 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
   const [bannerDismissedFor, setBannerDismissedFor] = useState<number | null>(null);
   const [rematchColor, setRematchColor] = useState<'random' | 'black' | 'white'>('random');
+  const [confirmSurrender, setConfirmSurrender] = useState(false);
+  const [submittingSurrender, setSubmittingSurrender] = useState(false);
 
   useEffect(() => {
     setBannerDismissedFor(null);
     setRematchColor('random');
+    setConfirmSurrender(false);
   }, [game.startedAt, game.blackId, game.whiteId]);
+
+  useEffect(() => {
+    if (game.winnerId) {
+      setConfirmSurrender(false);
+    }
+  }, [game.winnerId]);
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 250);
@@ -298,6 +307,51 @@ export const GomokuGame: React.FC<GomokuGameProps> = ({
           <span className="font-mono-tabular text-xs px-2.5 py-1 rounded-lg bg-[#111216] border border-white/8 text-zinc-200">
             {game.winnerId ? '종료' : '♾️ 시간 무제한'}
           </span>
+          {!game.winnerId && myStone !== null && (
+            confirmSurrender ? (
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-500/40">
+                <span className="text-[11px] font-semibold text-rose-200 whitespace-nowrap">
+                  정말 항복하시겠습니까?
+                </span>
+                <button
+                  type="button"
+                  disabled={submittingSurrender}
+                  onClick={async () => {
+                    if (submittingSurrender) return;
+                    setSubmittingSurrender(true);
+                    setErrorMsg('');
+                    try {
+                      await onAction('surrender');
+                      setConfirmSurrender(false);
+                    } catch (err: any) {
+                      setErrorMsg(err?.message || '항복 처리에 실패했습니다.');
+                    } finally {
+                      setSubmittingSurrender(false);
+                    }
+                  }}
+                  className="h-6 px-2 rounded bg-rose-500 hover:bg-rose-400 disabled:opacity-50 text-white text-[11px] font-bold whitespace-nowrap cursor-pointer"
+                >
+                  확인
+                </button>
+                <button
+                  type="button"
+                  disabled={submittingSurrender}
+                  onClick={() => setConfirmSurrender(false)}
+                  className="h-6 px-2 rounded bg-white/10 hover:bg-white/15 text-zinc-200 text-[11px] font-semibold whitespace-nowrap cursor-pointer"
+                >
+                  취소
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmSurrender(true)}
+                className="h-8 px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-xs font-semibold text-rose-200 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                🏳️ 항복하기
+              </button>
+            )
+          )}
           {isHost && (
             <button
               type="button"

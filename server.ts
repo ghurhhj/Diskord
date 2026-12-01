@@ -9,8 +9,8 @@ const isProd = process.env.NODE_ENV === 'production';
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '2mb' }));
-  app.use(express.text({ type: ['text/plain', 'application/octet-stream'], limit: '2mb' }));
+  app.use(express.json({ limit: '4mb' }));
+  app.use(express.text({ type: ['text/plain', 'application/octet-stream'], limit: '4mb' }));
 
   // Mount Vercel-compatible serverless handlers
   app.all('/api/rooms', (req, res) => {

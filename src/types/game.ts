@@ -7,7 +7,9 @@ export type GameType =
   | 'catchmind'
   | 'bomb'
   | 'pico'
-  | 'farm';
+  | 'farm'
+  | 'badminton'
+  | 'brawl';
 
 export interface UserProfile {
   id: string;
@@ -102,6 +104,21 @@ export interface ChessMoveRecord {
   promotion?: ChessPieceType;
 }
 
+export interface ChessMoveSnapshot {
+  board: (ChessPiece | null)[][];
+  turn: ChessColor;
+  castling: ChessCastlingRights;
+  enPassant: [number, number] | null;
+  halfMoveClock: number;
+  fullMoveNumber: number;
+  lastMove: { from: [number, number]; to: [number, number] } | null;
+  capturedByWhite: ChessPieceType[];
+  capturedByBlack: ChessPieceType[];
+  inCheck: ChessColor | null;
+  positionCounts?: Record<string, number>;
+  historyLength: number;
+}
+
 export interface ChessState {
   id?: string;
   stateVersion?: number;
@@ -117,6 +134,7 @@ export interface ChessState {
   fullMoveNumber: number;
   lastMove: { from: [number, number]; to: [number, number] } | null;
   history: ChessMoveRecord[];
+  moveHistory?: ChessMoveSnapshot[];
   capturedByWhite: ChessPieceType[];
   capturedByBlack: ChessPieceType[];
   inCheck: ChessColor | null;
@@ -474,6 +492,135 @@ export interface FarmState {
   tickSeq: number;
 }
 
+/* ==================== 12. STICKMAN BADMINTON (스틱맨 배드민턴) ==================== */
+export interface BadmintonPlayerState {
+  id: string;
+  side: 1 | 2;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  swingSeq: number;
+  swingIsSmash: boolean;
+  updatedAt: number;
+}
+
+export interface BadmintonShuttleState {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  isSmash: boolean;
+  lastHitBy: 1 | 2 | null;
+  hitSeq: number;
+  updatedAt: number;
+}
+
+export interface BadmintonState {
+  id?: string;
+  stateVersion?: number;
+  updatedAt?: number;
+  type: 'badminton';
+  p1Id: string;
+  p2Id: string;
+  p2IsBot: boolean;
+  score1: number;
+  score2: number;
+  targetScore: number; // 7
+  serverSide: 1 | 2;
+  rallySeq: number;
+  phase: 'SERVE' | 'PLAY' | 'POINT_PAUSE' | 'ENDED';
+  phaseEndsAt?: number;
+  lastPointBanner: string | null;
+  winnerId: string | null;
+  winReason: string | null;
+  p1: BadmintonPlayerState;
+  p2: BadmintonPlayerState;
+  shuttle: BadmintonShuttleState;
+  startedAt?: number;
+}
+
+/* ==================== 13. STICKMAN BRAWL (스틱맨 격투 배틀) ==================== */
+export type BrawlAttackKind = 'combo1' | 'combo2' | 'combo3' | 'special';
+
+export type BrawlActionKind =
+  | 'idle'
+  | 'walk'
+  | 'jump'
+  | 'guard'
+  | 'combo1'
+  | 'combo2'
+  | 'combo3'
+  | 'special'
+  | 'hurt'
+  | 'ko';
+
+export interface BrawlFighterState {
+  id: string;
+  side: 1 | 2;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facing: 1 | -1;
+  hp: number;
+  energy: number;
+  guarding: boolean;
+  action: BrawlActionKind;
+  actionSeq: number;
+  updatedAt: number;
+}
+
+export interface BrawlProjectileState {
+  id: string;
+  ownerSide: 1 | 2;
+  x: number;
+  y: number;
+  vx: number;
+  createdAt: number;
+}
+
+export interface BrawlHitEvent {
+  hitSeq: number;
+  attackerSide: 1 | 2;
+  victimSide: 1 | 2;
+  kind: BrawlAttackKind;
+  damage: number;
+  blocked: boolean;
+  isHeavy: boolean;
+  x: number;
+  y: number;
+  knockVx: number;
+  knockVy: number;
+  timestamp: number;
+}
+
+export interface BrawlState {
+  id?: string;
+  stateVersion?: number;
+  updatedAt?: number;
+  type: 'brawl';
+  p1Id: string;
+  p2Id: string;
+  p2IsBot: boolean;
+  roundNumber: number;
+  roundSeq: number;
+  wins1: number;
+  wins2: number;
+  targetWins: number; // 2 (Best of 3)
+  phase: 'ROUND_INTRO' | 'FIGHT' | 'ROUND_END' | 'ENDED';
+  phaseEndsAt?: number;
+  lastBanner: string | null;
+  winnerId: string | null;
+  winReason: string | null;
+  p1: BrawlFighterState;
+  p2: BrawlFighterState;
+  projectiles: BrawlProjectileState[];
+  lastHit: BrawlHitEvent | null;
+  lastEnergyTickAt?: number;
+  startedAt?: number;
+}
+
 export type ActiveGameState =
   | GomokuState
   | ChessState
@@ -483,7 +630,9 @@ export type ActiveGameState =
   | CatchMindState
   | BombState
   | PicoState
-  | FarmState;
+  | FarmState
+  | BadmintonState
+  | BrawlState;
 
 export interface RoomMessagePreview {
   id: string;

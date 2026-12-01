@@ -259,6 +259,9 @@ export const ChessGame: React.FC<ChessGameProps> = ({
     to: [number, number];
   } | null>(null);
   const [submittingTakeback, setSubmittingTakeback] = useState(false);
+  const [confirmSurrender, setConfirmSurrender] = useState(false);
+  const [submittingSurrender, setSubmittingSurrender] = useState(false);
+  const [actionError, setActionError] = useState('');
   const [bannerDismissedFor, setBannerDismissedFor] = useState<number | null>(null);
   const [bannerNow, setBannerNow] = useState(Date.now());
   const [rematchColor, setRematchColor] = useState<'random' | 'black' | 'white'>('random');
@@ -267,7 +270,15 @@ export const ChessGame: React.FC<ChessGameProps> = ({
     setBannerDismissedFor(null);
     setBannerNow(Date.now());
     setRematchColor('random');
+    setConfirmSurrender(false);
+    setActionError('');
   }, [game.startedAt, game.whiteId, game.blackId]);
+
+  useEffect(() => {
+    if (game.winnerId) {
+      setConfirmSurrender(false);
+    }
+  }, [game.winnerId]);
 
   useEffect(() => {
     if (!game.startedAt) return;
@@ -338,8 +349,11 @@ export const ChessGame: React.FC<ChessGameProps> = ({
   const handleRequestTakeback = async () => {
     if (submittingTakeback || game.winnerId || !myColor || !myHasMoved || game.takebackRequest) return;
     setSubmittingTakeback(true);
+    setActionError('');
     try {
       await onAction('requestTakeback');
+    } catch (err: any) {
+      setActionError(err?.message || '무르기 요청을 처리하지 못했습니다.');
     } finally {
       setSubmittingTakeback(false);
     }
@@ -348,10 +362,27 @@ export const ChessGame: React.FC<ChessGameProps> = ({
   const handleRespondTakeback = async (accept: boolean) => {
     if (submittingTakeback) return;
     setSubmittingTakeback(true);
+    setActionError('');
     try {
       await onAction('respondTakeback', { accept });
+    } catch (err: any) {
+      setActionError(err?.message || '무르기 응답을 처리하지 못했습니다.');
     } finally {
       setSubmittingTakeback(false);
+    }
+  };
+
+  const handleConfirmSurrender = async () => {
+    if (submittingSurrender || game.winnerId || !myColor) return;
+    setSubmittingSurrender(true);
+    setActionError('');
+    try {
+      await onAction('surrender');
+      setConfirmSurrender(false);
+    } catch (err: any) {
+      setActionError(err?.message || '항복 처리에 실패했습니다.');
+    } finally {
+      setSubmittingSurrender(false);
     }
   };
 
@@ -419,6 +450,39 @@ export const ChessGame: React.FC<ChessGameProps> = ({
           <span className="font-mono-tabular text-xs px-2.5 py-1 rounded-lg bg-[#111216] border border-white/8 text-zinc-200 whitespace-nowrap">
             {game.winnerId ? '종료' : '♾️ 시간 무제한'}
           </span>
+          {!game.winnerId && myColor !== null && (
+            confirmSurrender ? (
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-500/40">
+                <span className="text-[11px] font-semibold text-rose-200 whitespace-nowrap">
+                  정말 항복하시겠습니까?
+                </span>
+                <button
+                  type="button"
+                  disabled={submittingSurrender}
+                  onClick={handleConfirmSurrender}
+                  className="h-6 px-2 rounded bg-rose-500 hover:bg-rose-400 disabled:opacity-50 text-white text-[11px] font-bold whitespace-nowrap cursor-pointer"
+                >
+                  확인
+                </button>
+                <button
+                  type="button"
+                  disabled={submittingSurrender}
+                  onClick={() => setConfirmSurrender(false)}
+                  className="h-6 px-2 rounded bg-white/10 hover:bg-white/15 text-zinc-200 text-[11px] font-semibold whitespace-nowrap cursor-pointer"
+                >
+                  취소
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmSurrender(true)}
+                className="h-8 px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-xs font-semibold text-rose-200 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                🏳️ 항복하기
+              </button>
+            )
+          )}
           {isHost && (
             <button
               type="button"
@@ -547,6 +611,12 @@ export const ChessGame: React.FC<ChessGameProps> = ({
             </div>
           )}
 
+          {actionError && (
+            <div className="w-full max-w-[500px] px-3 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-200 text-xs text-center">
+              {actionError}
+            </div>
+          )}
+
           {/* Classic Chess.com Style 8x8 Board with Strict 1:1 Equal Squares */}
           <ChessBoardGrid
             board={game.board}
@@ -559,7 +629,7 @@ export const ChessGame: React.FC<ChessGameProps> = ({
           />
 
           {/* Takeback Request Button Below Board */}
-          {!game.winnerId && myColor && game.history.length >= 1 && (
+          {!game.winnerId && myColor && (
             <div className="w-full max-w-[500px] flex items-center justify-between gap-3 pt-0.5">
               <span className="text-xs text-zinc-400">
                 {myHasMoved

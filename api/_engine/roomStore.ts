@@ -238,6 +238,10 @@ function getGameLabel(type: GameType | null): string {
       return '🐱 피코 파크';
     case 'farm':
       return '🌾 다함께 농장';
+    case 'badminton':
+      return '🏸 스틱맨 배드민턴';
+    case 'brawl':
+      return '🥊 스틱맨 격투 배틀';
     default:
       return '대기실';
   }
@@ -1932,6 +1936,8 @@ export function listPublicRooms(): RoomPublicSummary[] {
         avatarEmoji: m.avatarEmoji,
         content: hasPassword
           ? '🔒 새 메시지가 도착했습니다.'
+          : m.content.startsWith('data:image/gif;base64,')
+          ? '🎞️ GIF 이미지'
           : m.content,
         timestamp: m.timestamp,
       }));
@@ -2205,7 +2211,17 @@ export async function performRoomAction(
   }
 
   if (action === 'chat') {
-    const content = String(body.content ?? '').trim().slice(0, 1000);
+    const rawContent = String(body.content ?? '').trim();
+    const isGifData = rawContent.startsWith('data:image/gif;base64,');
+    if (isGifData) {
+      if (!/^data:image\/gif;base64,[A-Za-z0-9+/=]+$/i.test(rawContent)) {
+        return { ok: false, error: '올바른 GIF 이미지 형식이 아닙니다.', status: 400 };
+      }
+      if (rawContent.length > 2_250_000) {
+        return { ok: false, error: '🚫 GIF는 1.5MB 이하만 붙여넣을 수 있습니다!', status: 400 };
+      }
+    }
+    const content = isGifData ? rawContent : rawContent.slice(0, 1000);
     if (!content) {
       return { ok: false, error: '메시지를 입력해주세요.', status: 400 };
     }
@@ -2399,6 +2415,8 @@ export async function performRoomAction(
       bomb: 2,
       pico: 2,
       farm: 1,
+      badminton: 2,
+      brawl: 2,
     };
     if (!minPlayers[gameType]) return { ok: false, error: '지원하지 않는 게임입니다.', status: 400 };
     if (room.players.length < minPlayers[gameType]) {

@@ -13,7 +13,9 @@ export type GameType =
   | 'catchmind'
   | 'bomb'
   | 'pico'
-  | 'farm';
+  | 'farm'
+  | 'badminton'
+  | 'brawl';
 
 export interface UserProfile {
   id: string;
@@ -108,6 +110,21 @@ export interface ChessMoveRecord {
   promotion?: ChessPieceType;
 }
 
+export interface ChessMoveSnapshot {
+  board: (ChessPiece | null)[][];
+  turn: ChessColor;
+  castling: ChessCastlingRights;
+  enPassant: [number, number] | null;
+  halfMoveClock: number;
+  fullMoveNumber: number;
+  lastMove: { from: [number, number]; to: [number, number] } | null;
+  capturedByWhite: ChessPieceType[];
+  capturedByBlack: ChessPieceType[];
+  inCheck: ChessColor | null;
+  positionCounts?: Record<string, number>;
+  historyLength: number;
+}
+
 export interface ChessState {
   id?: string;
   stateVersion?: number;
@@ -123,6 +140,7 @@ export interface ChessState {
   fullMoveNumber: number;
   lastMove: { from: [number, number]; to: [number, number] } | null;
   history: ChessMoveRecord[];
+  moveHistory?: ChessMoveSnapshot[];
   capturedByWhite: ChessPieceType[];
   capturedByBlack: ChessPieceType[];
   inCheck: ChessColor | null;
@@ -480,6 +498,133 @@ export interface FarmState {
   tickSeq: number;
 }
 
+export interface BadmintonPlayerState {
+  id: string;
+  side: 1 | 2;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  swingSeq: number;
+  swingIsSmash: boolean;
+  updatedAt: number;
+}
+
+export interface BadmintonShuttleState {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  isSmash: boolean;
+  lastHitBy: 1 | 2 | null;
+  hitSeq: number;
+  updatedAt: number;
+}
+
+export interface BadmintonState {
+  id?: string;
+  stateVersion?: number;
+  updatedAt?: number;
+  type: 'badminton';
+  p1Id: string;
+  p2Id: string;
+  p2IsBot: boolean;
+  score1: number;
+  score2: number;
+  targetScore: number;
+  serverSide: 1 | 2;
+  rallySeq: number;
+  phase: 'SERVE' | 'PLAY' | 'POINT_PAUSE' | 'ENDED';
+  phaseEndsAt?: number;
+  lastPointBanner: string | null;
+  winnerId: string | null;
+  winReason: string | null;
+  p1: BadmintonPlayerState;
+  p2: BadmintonPlayerState;
+  shuttle: BadmintonShuttleState;
+  startedAt?: number;
+}
+
+export type BrawlAttackKind = 'combo1' | 'combo2' | 'combo3' | 'special';
+
+export type BrawlActionKind =
+  | 'idle'
+  | 'walk'
+  | 'jump'
+  | 'guard'
+  | 'combo1'
+  | 'combo2'
+  | 'combo3'
+  | 'special'
+  | 'hurt'
+  | 'ko';
+
+export interface BrawlFighterState {
+  id: string;
+  side: 1 | 2;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facing: 1 | -1;
+  hp: number;
+  energy: number;
+  guarding: boolean;
+  action: BrawlActionKind;
+  actionSeq: number;
+  updatedAt: number;
+}
+
+export interface BrawlProjectileState {
+  id: string;
+  ownerSide: 1 | 2;
+  x: number;
+  y: number;
+  vx: number;
+  createdAt: number;
+}
+
+export interface BrawlHitEvent {
+  hitSeq: number;
+  attackerSide: 1 | 2;
+  victimSide: 1 | 2;
+  kind: BrawlAttackKind;
+  damage: number;
+  blocked: boolean;
+  isHeavy: boolean;
+  x: number;
+  y: number;
+  knockVx: number;
+  knockVy: number;
+  timestamp: number;
+}
+
+export interface BrawlState {
+  id?: string;
+  stateVersion?: number;
+  updatedAt?: number;
+  type: 'brawl';
+  p1Id: string;
+  p2Id: string;
+  p2IsBot: boolean;
+  roundNumber: number;
+  roundSeq: number;
+  wins1: number;
+  wins2: number;
+  targetWins: number;
+  phase: 'ROUND_INTRO' | 'FIGHT' | 'ROUND_END' | 'ENDED';
+  phaseEndsAt?: number;
+  lastBanner: string | null;
+  winnerId: string | null;
+  winReason: string | null;
+  p1: BrawlFighterState;
+  p2: BrawlFighterState;
+  projectiles: BrawlProjectileState[];
+  lastHit: BrawlHitEvent | null;
+  lastEnergyTickAt?: number;
+  startedAt?: number;
+}
+
 export type ActiveGameState =
   | GomokuState
   | ChessState
@@ -489,7 +634,9 @@ export type ActiveGameState =
   | CatchMindState
   | BombState
   | PicoState
-  | FarmState;
+  | FarmState
+  | BadmintonState
+  | BrawlState;
 
 export interface RoomMessagePreview {
   id: string;
@@ -3445,6 +3592,10 @@ interface InternalFarmExtras {
   lastTickAt: number;
 }
 
+interface InternalBrawlExtras {
+  processedHitIds: string[];
+}
+
 interface InternalRoom {
   id: string;
   name: string;
@@ -3465,6 +3616,7 @@ interface InternalRoom {
   garticExtras?: InternalGarticExtras;
   picoExtras?: InternalPicoExtras;
   farmExtras?: InternalFarmExtras;
+  brawlExtras?: InternalBrawlExtras;
   kickedIds?: string[];
   deletedMessageIds?: string[];
   closedGameIds?: string[];
@@ -3609,6 +3761,11 @@ function mergeRoomMessages(
     for (const m of incomingMessages) {
       if (!m || typeof m.id !== 'string' || !m.id || deletedSet.has(m.id)) continue;
       if (!byId.has(m.id)) {
+        const rawIncoming = String(m.content ?? '');
+        const isValidGif =
+          rawIncoming.startsWith('data:image/gif;base64,') &&
+          rawIncoming.length <= 2_250_000 &&
+          /^data:image\/gif;base64,[A-Za-z0-9+/=]+$/i.test(rawIncoming);
         byId.set(m.id, {
           id: m.id,
           type:
@@ -3619,7 +3776,7 @@ function mergeRoomMessages(
           senderName: String(m.senderName ?? '플레이어').slice(0, 32),
           avatarColor: m.avatarColor,
           avatarEmoji: m.avatarEmoji,
-          content: String(m.content ?? '').slice(0, 1000),
+          content: isValidGif ? rawIncoming : rawIncoming.slice(0, 1000),
           timestamp: typeof m.timestamp === 'number' && Number.isFinite(m.timestamp) ? m.timestamp : Date.now(),
           reactions: m.reactions && typeof m.reactions === 'object' ? m.reactions : {},
           poll: m.poll,
@@ -3792,6 +3949,10 @@ function getGameLabel(type: GameType | null): string {
       return '🐱 피코 파크';
     case 'farm':
       return '🌾 다함께 농장';
+    case 'badminton':
+      return '🏸 스틱맨 배드민턴';
+    case 'brawl':
+      return '🥊 스틱맨 격투 배틀';
     default:
       return '대기실';
   }
@@ -3833,6 +3994,7 @@ function pruneInactivePlayers(room: InternalRoom, now: number): number {
     room.garticExtras = undefined;
     room.picoExtras = undefined;
     room.farmExtras = undefined;
+    room.brawlExtras = undefined;
     return 0;
   }
 
@@ -3957,6 +4119,25 @@ function initGomoku(
   room.activeGame = state;
 }
 
+function cloneChessMoveSnapshot(state: ChessState): ChessMoveSnapshot {
+  return {
+    board: state.board.map((row) => row.map((cell) => (cell ? { ...cell } : null))),
+    turn: state.turn,
+    castling: { ...state.castling },
+    enPassant: state.enPassant ? [state.enPassant[0], state.enPassant[1]] : null,
+    halfMoveClock: state.halfMoveClock,
+    fullMoveNumber: state.fullMoveNumber,
+    lastMove: state.lastMove
+      ? { from: [state.lastMove.from[0], state.lastMove.from[1]], to: [state.lastMove.to[0], state.lastMove.to[1]] }
+      : null,
+    capturedByWhite: [...state.capturedByWhite],
+    capturedByBlack: [...state.capturedByBlack],
+    inCheck: state.inCheck,
+    positionCounts: state.positionCounts ? { ...state.positionCounts } : undefined,
+    historyLength: state.history.length,
+  };
+}
+
 function cloneChessSnapshot(state: ChessState): ChessState {
   return {
     ...state,
@@ -3971,12 +4152,109 @@ function cloneChessSnapshot(state: ChessState): ChessState {
       from: [h.from[0], h.from[1]],
       to: [h.to[0], h.to[1]],
     })),
+    moveHistory: (state.moveHistory ?? []).map((snap) => ({
+      ...snap,
+      board: snap.board.map((row) => row.map((cell) => (cell ? { ...cell } : null))),
+      castling: { ...snap.castling },
+      enPassant: snap.enPassant ? [snap.enPassant[0], snap.enPassant[1]] : null,
+      lastMove: snap.lastMove
+        ? { from: [snap.lastMove.from[0], snap.lastMove.from[1]], to: [snap.lastMove.to[0], snap.lastMove.to[1]] }
+        : null,
+      capturedByWhite: [...snap.capturedByWhite],
+      capturedByBlack: [...snap.capturedByBlack],
+      positionCounts: snap.positionCounts ? { ...snap.positionCounts } : undefined,
+    })),
     capturedByWhite: [...state.capturedByWhite],
     capturedByBlack: [...state.capturedByBlack],
     positionCounts: state.positionCounts ? { ...state.positionCounts } : undefined,
     nextBotMoveAt: undefined,
     takebackRequest: null,
   };
+}
+
+function restoreChessToMoveIndex(
+  g: ChessState,
+  room: InternalRoom,
+  targetIdx: number
+): ChessState | null {
+  if (targetIdx < 0 || targetIdx >= g.history.length) return null;
+
+  const moveSnap = g.moveHistory?.[targetIdx];
+  if (moveSnap) {
+    return {
+      ...g,
+      board: moveSnap.board.map((row) => row.map((cell) => (cell ? { ...cell } : null))),
+      turn: moveSnap.turn,
+      castling: { ...moveSnap.castling },
+      enPassant: moveSnap.enPassant ? [moveSnap.enPassant[0], moveSnap.enPassant[1]] : null,
+      halfMoveClock: moveSnap.halfMoveClock,
+      fullMoveNumber: moveSnap.fullMoveNumber,
+      lastMove: moveSnap.lastMove
+        ? { from: [moveSnap.lastMove.from[0], moveSnap.lastMove.from[1]], to: [moveSnap.lastMove.to[0], moveSnap.lastMove.to[1]] }
+        : null,
+      history: g.history.slice(0, moveSnap.historyLength).map((h) => ({
+        ...h,
+        from: [h.from[0], h.from[1]],
+        to: [h.to[0], h.to[1]],
+      })),
+      moveHistory: (g.moveHistory ?? []).slice(0, targetIdx),
+      capturedByWhite: [...moveSnap.capturedByWhite],
+      capturedByBlack: [...moveSnap.capturedByBlack],
+      inCheck: moveSnap.inCheck,
+      winnerId: null,
+      winReason: null,
+      positionCounts: moveSnap.positionCounts ? { ...moveSnap.positionCounts } : undefined,
+      nextBotMoveAt: undefined,
+      takebackRequest: null,
+    };
+  }
+
+  const legacySnap = room.chessSnapshots?.[targetIdx];
+  if (legacySnap) {
+    const cloned = cloneChessSnapshot(legacySnap);
+    cloned.winnerId = null;
+    cloned.winReason = null;
+    cloned.takebackRequest = null;
+    cloned.nextBotMoveAt = undefined;
+    return cloned;
+  }
+
+  // Deterministic replay fallback from initial board using move history
+  const initialBoard = createInitialChessBoard();
+  const initialCastling = { wK: true, wQ: true, bK: true, bQ: true };
+  const initialKey = getChessPositionKey(initialBoard, 'w', initialCastling, null);
+  let replay: ChessState = {
+    ...g,
+    board: initialBoard,
+    turn: 'w',
+    castling: initialCastling,
+    enPassant: null,
+    halfMoveClock: 0,
+    fullMoveNumber: 1,
+    lastMove: null,
+    history: [],
+    moveHistory: [],
+    capturedByWhite: [],
+    capturedByBlack: [],
+    inCheck: null,
+    winnerId: null,
+    winReason: null,
+    positionCounts: { [initialKey]: 1 },
+    nextBotMoveAt: undefined,
+    takebackRequest: null,
+  };
+  for (let i = 0; i < targetIdx; i++) {
+    const mv = g.history[i];
+    if (!mv) return null;
+    const snap = cloneChessMoveSnapshot(replay);
+    const step = executeChessMove(replay, mv.from, mv.to, mv.promotion);
+    if (!step.ok) return null;
+    replay = {
+      ...step.nextState,
+      moveHistory: [...(replay.moveHistory ?? []), snap],
+    };
+  }
+  return replay;
 }
 
 function initChess(
@@ -4023,6 +4301,7 @@ function initChess(
     fullMoveNumber: 1,
     lastMove: null,
     history: [],
+    moveHistory: [],
     capturedByWhite: [],
     capturedByBlack: [],
     inCheck: null,
@@ -5105,9 +5384,63 @@ function performFarmInteractInternal(
 ): { ok: true; feedback?: string } | { ok: false; error: string } {
   const cx = fp.x + FARM_CAT_SIZE / 2;
   const cy = fp.y + FARM_CAT_SIZE / 2;
+  const INTERACT_RADIUS = 68;
 
-  // 1. Shipping Bin
-  if (Math.hypot(cx - FARM_BIN_POS.x, cy - FARM_BIN_POS.y) <= 66) {
+  type InteractCandidate =
+    | { kind: 'bin'; dist: number }
+    | { kind: 'kitchen'; dist: number }
+    | { kind: 'coop'; dist: number }
+    | { kind: 'barn'; dist: number }
+    | { kind: 'well'; dist: number }
+    | { kind: 'seed'; cropKey: FarmCropType; meta: (typeof FARM_CROPS)[FarmCropType]; dist: number }
+    | { kind: 'plot'; plot: FarmPlotState; dist: number };
+
+  const candidates: InteractCandidate[] = [];
+
+  const dBin = Math.hypot(cx - FARM_BIN_POS.x, cy - FARM_BIN_POS.y);
+  if (dBin <= INTERACT_RADIUS) candidates.push({ kind: 'bin', dist: dBin });
+
+  const dKitchen = Math.hypot(cx - FARM_KITCHEN_POS.x, cy - FARM_KITCHEN_POS.y);
+  if (dKitchen <= INTERACT_RADIUS) candidates.push({ kind: 'kitchen', dist: dKitchen });
+
+  const dCoop = Math.hypot(cx - FARM_COOP_POS.x, cy - FARM_COOP_POS.y);
+  if (dCoop <= INTERACT_RADIUS) candidates.push({ kind: 'coop', dist: dCoop });
+
+  const dBarn = Math.hypot(cx - FARM_BARN_POS.x, cy - FARM_BARN_POS.y);
+  if (dBarn <= INTERACT_RADIUS) candidates.push({ kind: 'barn', dist: dBarn });
+
+  const dWell = Math.hypot(cx - FARM_WELL_POS.x, cy - FARM_WELL_POS.y);
+  if (dWell <= INTERACT_RADIUS) candidates.push({ kind: 'well', dist: dWell });
+
+  for (const [cropKey, meta] of Object.entries(FARM_CROPS) as Array<
+    [FarmCropType, (typeof FARM_CROPS)[FarmCropType]]
+  >) {
+    const dSeed = Math.hypot(cx - meta.x, cy - meta.y);
+    if (dSeed <= INTERACT_RADIUS) {
+      candidates.push({ kind: 'seed', cropKey, meta, dist: dSeed });
+    }
+  }
+
+  for (const plot of g.plots) {
+    if (!plot.unlocked) continue;
+    const pcx = plot.x + FARM_PLOT_SIZE / 2;
+    const pcy = plot.y + FARM_PLOT_SIZE / 2;
+    const dPlot = Math.hypot(cx - pcx, cy - pcy);
+    if (dPlot <= INTERACT_RADIUS) {
+      candidates.push({ kind: 'plot', plot, dist: dPlot });
+    }
+  }
+
+  if (candidates.length === 0) {
+    fp.updatedAt = now;
+    return { ok: true };
+  }
+
+  // Always pick the single closest interactive station/crate/plot
+  candidates.sort((a, b) => a.dist - b.dist);
+  const target = candidates[0];
+
+  if (target.kind === 'bin') {
     if (fp.carrying?.kind === 'basket' && fp.carrying.items.length > 0) {
       let earned = 0;
       for (const item of fp.carrying.items) {
@@ -5116,18 +5449,20 @@ function performFarmInteractInternal(
       g.gold += earned;
       g.totalHarvested += fp.carrying.items.length;
       fp.carrying = null;
+      fp.updatedAt = now;
       checkFarmMilestonesAndNotify(room, g);
       g.tickSeq += 1;
       return { ok: true, feedback: `+${earned}G` };
     }
+    fp.updatedAt = now;
     return { ok: true };
   }
 
-  // 2. Processing Table / Co-Op Kitchen
-  if (Math.hypot(cx - FARM_KITCHEN_POS.x, cy - FARM_KITCHEN_POS.y) <= 64) {
+  if (target.kind === 'kitchen') {
     if (!fp.carrying && g.kitchenSlots.length > 0) {
       const taken = g.kitchenSlots.pop()!;
       addCargoToBasket(g, fp, taken);
+      fp.updatedAt = now;
       g.tickSeq += 1;
       return { ok: true, feedback: '재료 회수' };
     }
@@ -5151,12 +5486,12 @@ function performFarmInteractInternal(
         checkFarmMilestonesAndNotify(room, g);
       }
     }
+    fp.updatedAt = now;
     g.tickSeq += 1;
     return { ok: true };
   }
 
-  // 3. Chicken Coop
-  if (Math.hypot(cx - FARM_COOP_POS.x, cy - FARM_COOP_POS.y) <= 62) {
+  if (target.kind === 'coop') {
     if (!g.coop.unlocked) {
       return { ok: false, error: `닭장은 상점에서 ${FARM_COOP_COST}G로 해금할 수 있습니다.` };
     }
@@ -5167,6 +5502,7 @@ function performFarmInteractInternal(
         g.coop.progress = 0;
         g.tickSeq += 1;
       }
+      fp.updatedAt = now;
       return { ok: true };
     }
     if (fp.carrying?.kind === 'basket') {
@@ -5187,11 +5523,11 @@ function performFarmInteractInternal(
       if (g.coop.progress >= 1) g.coop.ready = true;
       g.tickSeq += 1;
     }
+    fp.updatedAt = now;
     return { ok: true };
   }
 
-  // 4. Cow Barn
-  if (Math.hypot(cx - FARM_BARN_POS.x, cy - FARM_BARN_POS.y) <= 62) {
+  if (target.kind === 'barn') {
     if (!g.barn.unlocked) {
       return { ok: false, error: `외양간은 상점에서 ${FARM_BARN_COST}G로 해금할 수 있습니다.` };
     }
@@ -5202,6 +5538,7 @@ function performFarmInteractInternal(
         g.barn.progress = 0;
         g.tickSeq += 1;
       }
+      fp.updatedAt = now;
       return { ok: true };
     }
     if (fp.carrying?.kind === 'basket') {
@@ -5222,51 +5559,32 @@ function performFarmInteractInternal(
       if (g.barn.progress >= 1) g.barn.ready = true;
       g.tickSeq += 1;
     }
+    fp.updatedAt = now;
     return { ok: true };
   }
 
-  // 5. Stone Water Well
-  if (Math.hypot(cx - FARM_WELL_POS.x, cy - FARM_WELL_POS.y) <= 60) {
+  if (target.kind === 'well') {
     if (fp.carrying?.kind !== 'basket') {
       fp.carrying = { kind: 'water', charges: 5 };
       g.tickSeq += 1;
     }
+    fp.updatedAt = now;
     return { ok: true };
   }
 
-  // 6. Seed Crates (6 Tiers)
-  for (const [cropKey, meta] of Object.entries(FARM_CROPS) as Array<
-    [FarmCropType, (typeof FARM_CROPS)[FarmCropType]]
-  >) {
-    if (Math.hypot(cx - meta.x, cy - meta.y) <= 56) {
-      if (g.seedLevel < meta.unlockLevel) {
-        return { ok: false, error: `${meta.label} 씨앗은 상점에서 해금해야 합니다.` };
-      }
-      if (fp.carrying?.kind !== 'basket') {
-        fp.carrying = { kind: 'seed', crop: cropKey, count: 4 };
-        g.tickSeq += 1;
-      }
-      return { ok: true };
+  if (target.kind === 'seed') {
+    if (g.seedLevel < target.meta.unlockLevel) {
+      return { ok: false, error: `${target.meta.label} 씨앗은 상점에서 해금해야 합니다.` };
     }
-  }
-
-  // 7. Nearest unlocked Soil Plot within 68px
-  let bestPlot: FarmPlotState | null = null;
-  let bestDist = 68;
-  for (const plot of g.plots) {
-    if (!plot.unlocked) continue;
-    const pcx = plot.x + FARM_PLOT_SIZE / 2;
-    const pcy = plot.y + FARM_PLOT_SIZE / 2;
-    const d = Math.hypot(cx - pcx, cy - pcy);
-    if (d < bestDist) {
-      bestDist = d;
-      bestPlot = plot;
+    if (fp.carrying?.kind !== 'basket') {
+      fp.carrying = { kind: 'seed', crop: target.cropKey, count: 4 };
+      g.tickSeq += 1;
     }
-  }
-
-  if (!bestPlot) {
+    fp.updatedAt = now;
     return { ok: true };
   }
+
+  const bestPlot = target.plot;
 
   // Harvest ready crop into multi-slot basket (up to 1..3 items)
   if (bestPlot.crop && bestPlot.ready) {
@@ -5283,6 +5601,7 @@ function performFarmInteractInternal(
       bestPlot.golden = false;
       g.tickSeq += 1;
     }
+    fp.updatedAt = now;
     return { ok: true };
   }
 
@@ -5297,6 +5616,7 @@ function performFarmInteractInternal(
     if (fp.carrying.count <= 0) {
       fp.carrying = null;
     }
+    fp.updatedAt = now;
     g.tickSeq += 1;
     return { ok: true };
   }
@@ -5314,6 +5634,7 @@ function performFarmInteractInternal(
     if (fp.carrying.charges <= 0) {
       fp.carrying = null;
     }
+    fp.updatedAt = now;
     g.tickSeq += 1;
     return { ok: true };
   }
@@ -5502,6 +5823,249 @@ function tickFarmGame(room: InternalRoom, g: FarmState, now: number) {
   g.tickSeq += 1;
   g.stateVersion = getGameStateVersion(g) + 1;
   g.updatedAt = now;
+}
+
+const BADMINTON_FLOOR_Y = 494;
+
+function initBadminton(room: InternalRoom) {
+  const now = Date.now();
+  const p1Player = room.players.find((p) => !p.isBot) ?? room.players[0];
+  const p2Player = room.players.find((p) => p.id !== p1Player?.id) ?? room.players[1] ?? p1Player;
+  const p1Id = p1Player?.id ?? '';
+  const p2Id = p2Player?.id ?? '';
+
+  room.activeGame = {
+    id: createGameSessionId('badminton'),
+    stateVersion: 1,
+    updatedAt: now,
+    type: 'badminton',
+    p1Id,
+    p2Id,
+    p2IsBot: Boolean(p2Player?.isBot),
+    score1: 0,
+    score2: 0,
+    targetScore: 7,
+    serverSide: 1,
+    rallySeq: 1,
+    phase: 'SERVE',
+    lastPointBanner: null,
+    winnerId: null,
+    winReason: null,
+    p1: {
+      id: p1Id,
+      side: 1,
+      x: 190,
+      y: BADMINTON_FLOOR_Y,
+      vx: 0,
+      vy: 0,
+      swingSeq: 0,
+      swingIsSmash: false,
+      updatedAt: now,
+    },
+    p2: {
+      id: p2Id,
+      side: 2,
+      x: 770,
+      y: BADMINTON_FLOOR_Y,
+      vx: 0,
+      vy: 0,
+      swingSeq: 0,
+      swingIsSmash: false,
+      updatedAt: now,
+    },
+    shuttle: {
+      x: 224,
+      y: BADMINTON_FLOOR_Y - 40,
+      vx: 0,
+      vy: 0,
+      isSmash: false,
+      lastHitBy: null,
+      hitSeq: 0,
+      updatedAt: now,
+    },
+    startedAt: now,
+  };
+}
+
+function tickBadmintonGame(room: InternalRoom, g: BadmintonState, now: number) {
+  if (g.phase === 'POINT_PAUSE' && g.phaseEndsAt && now >= g.phaseEndsAt) {
+    g.rallySeq += 1;
+    g.phase = 'SERVE';
+    g.phaseEndsAt = undefined;
+    g.lastPointBanner = null;
+    g.p1.x = 190;
+    g.p1.y = BADMINTON_FLOOR_Y;
+    g.p1.vx = 0;
+    g.p1.vy = 0;
+    g.p2.x = 770;
+    g.p2.y = BADMINTON_FLOOR_Y;
+    g.p2.vx = 0;
+    g.p2.vy = 0;
+    const serverX = g.serverSide === 1 ? 190 : 770;
+    const facing = g.serverSide === 1 ? 1 : -1;
+    g.shuttle = {
+      x: serverX + facing * 34,
+      y: BADMINTON_FLOOR_Y - 40,
+      vx: 0,
+      vy: 0,
+      isSmash: false,
+      lastHitBy: null,
+      hitSeq: 0,
+      updatedAt: now,
+    };
+    bumpGameStateVersion(room, now);
+  }
+}
+
+const BRAWL_FLOOR_Y = 458;
+
+function initBrawl(room: InternalRoom) {
+  const now = Date.now();
+  const p1Player = room.players.find((p) => !p.isBot) ?? room.players[0];
+  const p2Player = room.players.find((p) => p.id !== p1Player?.id) ?? room.players[1] ?? p1Player;
+  const p1Id = p1Player?.id ?? '';
+  const p2Id = p2Player?.id ?? '';
+
+  room.brawlExtras = { processedHitIds: [] };
+  room.activeGame = {
+    id: createGameSessionId('brawl'),
+    stateVersion: 1,
+    updatedAt: now,
+    type: 'brawl',
+    p1Id,
+    p2Id,
+    p2IsBot: Boolean(p2Player?.isBot),
+    roundNumber: 1,
+    roundSeq: 1,
+    wins1: 0,
+    wins2: 0,
+    targetWins: 2,
+    phase: 'ROUND_INTRO',
+    phaseEndsAt: now + 1000,
+    lastBanner: 'ROUND 1',
+    winnerId: null,
+    winReason: null,
+    p1: {
+      id: p1Id,
+      side: 1,
+      x: 240,
+      y: BRAWL_FLOOR_Y,
+      vx: 0,
+      vy: 0,
+      facing: 1,
+      hp: 100,
+      energy: 35,
+      guarding: false,
+      action: 'idle',
+      actionSeq: 0,
+      updatedAt: now,
+    },
+    p2: {
+      id: p2Id,
+      side: 2,
+      x: 720,
+      y: BRAWL_FLOOR_Y,
+      vx: 0,
+      vy: 0,
+      facing: -1,
+      hp: 100,
+      energy: 35,
+      guarding: false,
+      action: 'idle',
+      actionSeq: 0,
+      updatedAt: now,
+    },
+    projectiles: [],
+    lastHit: null,
+    lastEnergyTickAt: now,
+    startedAt: now,
+  };
+}
+
+function tickBrawlGame(room: InternalRoom, g: BrawlState, now: number) {
+  if (g.phase === 'ROUND_INTRO' && g.phaseEndsAt && now >= g.phaseEndsAt) {
+    g.phase = 'FIGHT';
+    g.phaseEndsAt = undefined;
+    g.lastBanner = 'FIGHT!';
+    g.lastEnergyTickAt = now;
+    bumpGameStateVersion(room, now);
+    return;
+  }
+
+  if (g.phase === 'FIGHT') {
+    const lastTick = g.lastEnergyTickAt ?? now;
+    const dt = Math.min(0.5, Math.max(0, (now - lastTick) / 1000));
+    if (dt > 0) {
+      g.p1.energy = Math.min(100, g.p1.energy + 9 * dt);
+      g.p2.energy = Math.min(100, g.p2.energy + 9 * dt);
+      g.lastEnergyTickAt = now;
+    }
+    if (g.projectiles.length > 0) {
+      g.projectiles = g.projectiles.filter((p) => now - p.createdAt < 2200);
+    }
+    return;
+  }
+
+  if (g.phase === 'ROUND_END' && g.phaseEndsAt && now >= g.phaseEndsAt) {
+    if (g.wins1 >= g.targetWins || g.wins2 >= g.targetWins) {
+      const winnerSide: 1 | 2 = g.wins1 >= g.targetWins ? 1 : 2;
+      const winnerId = winnerSide === 1 ? g.p1Id : g.p2Id;
+      const winnerName =
+        room.players.find((p) => p.id === winnerId)?.nickname ??
+        (winnerSide === 1 ? 'Player 1' : 'Player 2');
+      g.phase = 'ENDED';
+      g.phaseEndsAt = undefined;
+      g.winnerId = winnerId;
+      g.winReason = `${winnerName}님이 ${g.wins1} : ${g.wins2}로 최종 승리했습니다!`;
+      pushMessage(room, {
+        type: 'system',
+        senderId: 'system',
+        senderName: '스틱맨 격투 배틀',
+        content: `🏆 ${g.winReason}`,
+      });
+      bumpGameStateVersion(room, now);
+      persistSnapshot(true);
+    } else {
+      g.roundNumber += 1;
+      g.roundSeq += 1;
+      g.phase = 'ROUND_INTRO';
+      g.phaseEndsAt = now + 1000;
+      g.lastBanner = `ROUND ${g.roundNumber}`;
+      g.projectiles = [];
+      g.lastHit = null;
+      g.lastEnergyTickAt = now;
+
+      const nextE1 = Math.max(35, Math.min(100, g.p1.energy + 25));
+      const nextE2 = Math.max(35, Math.min(100, g.p2.energy + 25));
+      g.p1 = {
+        ...g.p1,
+        x: 240,
+        y: BRAWL_FLOOR_Y,
+        vx: 0,
+        vy: 0,
+        facing: 1,
+        hp: 100,
+        energy: nextE1,
+        guarding: false,
+        action: 'idle',
+        updatedAt: now,
+      };
+      g.p2 = {
+        ...g.p2,
+        x: 720,
+        y: BRAWL_FLOOR_Y,
+        vx: 0,
+        vy: 0,
+        facing: -1,
+        hp: 100,
+        energy: nextE2,
+        guarding: false,
+        action: 'idle',
+        updatedAt: now,
+      };
+      bumpGameStateVersion(room, now);
+    }
+  }
 }
 
 /* ==================== GAME TICK / BOT AI ADVANCEMENT ==================== */
@@ -6088,9 +6652,11 @@ function tickRoomGame(room: InternalRoom, now: number) {
       const mv = pickBestChessBotMove(g);
       if (mv) {
         const snapshot = cloneChessSnapshot(g);
+        const moveSnapshot = cloneChessMoveSnapshot(g);
         const res = executeChessMove(g, mv.from, mv.to, mv.promotion ?? 'q');
         if (res.ok) {
           room.chessSnapshots = [...(room.chessSnapshots ?? []), snapshot];
+          res.nextState.moveHistory = [...(g.moveHistory ?? []), moveSnapshot];
           const nextId = res.nextState.turn === 'w' ? res.nextState.whiteId : res.nextState.blackId;
           const nextP = room.players.find((p) => p.id === nextId);
           res.nextState.nextBotMoveAt = !res.nextState.winnerId && nextP?.isBot ? now + 750 : undefined;
@@ -6526,6 +7092,10 @@ function tickRoomGame(room: InternalRoom, now: number) {
     tickPicoGame(room, g, now);
   } else if (g.type === 'farm') {
     tickFarmGame(room, g, now);
+  } else if (g.type === 'badminton') {
+    tickBadmintonGame(room, g, now);
+  } else if (g.type === 'brawl') {
+    tickBrawlGame(room, g, now);
   }
 }
 
@@ -6696,6 +7266,8 @@ export function listPublicRooms(viewerPlayerId?: string): RoomPublicSummary[] {
         avatarEmoji: m.avatarEmoji,
         content: hasPassword
           ? '🔒 새 메시지가 도착했습니다.'
+          : m.content.startsWith('data:image/gif;base64,')
+          ? '🎞️ GIF 이미지'
           : m.content,
         timestamp: m.timestamp,
       }));
@@ -7272,7 +7844,17 @@ export async function performRoomAction(
   }
 
   if (action === 'chat') {
-    const content = String(body.content ?? '').trim().slice(0, 1000);
+    const rawContent = String(body.content ?? '').trim();
+    const isGifData = rawContent.startsWith('data:image/gif;base64,');
+    if (isGifData) {
+      if (!/^data:image\/gif;base64,[A-Za-z0-9+/=]+$/i.test(rawContent)) {
+        return { ok: false, error: '올바른 GIF 이미지 형식이 아닙니다.', status: 400 };
+      }
+      if (rawContent.length > 2_250_000) {
+        return { ok: false, error: '🚫 GIF는 1.5MB 이하만 붙여넣을 수 있습니다!', status: 400 };
+      }
+    }
+    const content = isGifData ? rawContent : rawContent.slice(0, 1000);
     if (!content) {
       return { ok: false, error: '메시지를 입력해주세요.', status: 400 };
     }
@@ -7477,6 +8059,8 @@ export async function performRoomAction(
       bomb: 2,
       pico: 2,
       farm: 1,
+      badminton: 2,
+      brawl: 2,
     };
     if (!minPlayers[gameType]) return { ok: false, error: '지원하지 않는 게임입니다.', status: 400 };
     if (room.players.length < minPlayers[gameType]) {
@@ -7485,6 +8069,10 @@ export async function performRoomAction(
         error:
           gameType === 'pico'
             ? '👥 피코 파크는 2명 이상부터 시작할 수 있습니다!'
+            : gameType === 'badminton'
+            ? '🏸 스틱맨 배드민턴은 2명 이상부터 시작할 수 있습니다! (좌측의 \'테스트 봇 추가 / 제거\'를 눌러보세요!)'
+            : gameType === 'brawl'
+            ? '🥊 스틱맨 격투 배틀은 2명 이상부터 시작할 수 있습니다! (좌측의 \'테스트 봇 추가 / 제거\'를 눌러보세요!)'
             : `${getGameLabel(gameType)} 시작을 위해 최소 ${minPlayers[gameType]}명이 필요합니다. (좌측의 '테스트 봇 추가 / 제거'를 눌러보세요!)`,
         status: 400,
       };
@@ -7499,6 +8087,8 @@ export async function performRoomAction(
     else if (gameType === 'bomb') initBomb(room);
     else if (gameType === 'pico') initPico(room, 1);
     else if (gameType === 'farm') initFarm(room);
+    else if (gameType === 'badminton') initBadminton(room);
+    else if (gameType === 'brawl') initBrawl(room);
 
     pushMessage(room, {
       type: 'system',
@@ -7548,6 +8138,7 @@ export async function performRoomAction(
     room.garticExtras = undefined;
     room.picoExtras = undefined;
     room.farmExtras = undefined;
+    room.brawlExtras = undefined;
     pushMessage(room, {
       type: 'system',
       senderId: 'system',
@@ -7591,6 +8182,10 @@ export async function performRoomAction(
       initPico(room, 1);
     } else if (g.type === 'farm') {
       initFarm(room);
+    } else if (g.type === 'badminton') {
+      initBadminton(room);
+    } else if (g.type === 'brawl') {
+      initBrawl(room);
     }
     pushMessage(room, {
       type: 'system',
@@ -7651,6 +8246,28 @@ export async function performRoomAction(
         persistSnapshot();
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
+      if (sub === 'surrender') {
+        if (g.winnerId) return { ok: false, error: '이미 종료된 게임입니다.', status: 400 };
+        if (playerId !== g.blackId && playerId !== g.whiteId) {
+          return { ok: false, error: '대국 참여자만 항복할 수 있습니다.', status: 403 };
+        }
+        const oppId = playerId === g.blackId ? g.whiteId : g.blackId;
+        const loserName = room.players.find((p) => p.id === playerId)?.nickname ?? player.nickname;
+        const winnerName = room.players.find((p) => p.id === oppId)?.nickname ?? '상대방';
+        g.winnerId = oppId;
+        g.winLine = null;
+        g.nextBotMoveAt = undefined;
+        g.winReason = `${loserName}님이 항복하여 ${winnerName}님이 승리했습니다!`;
+        ensureVersionBump();
+        pushMessage(room, {
+          type: 'system',
+          senderId: 'system',
+          senderName: '오목',
+          content: `🏳️ ${loserName}님이 항복하여 ${winnerName}님이 승리했습니다!`,
+        });
+        persistSnapshot(true);
+        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+      }
     }
 
     if (g.type === 'chess') {
@@ -7662,9 +8279,11 @@ export async function performRoomAction(
         const to = body.to as [number, number];
         const promotion = body.promotion as ChessPieceType | undefined;
         const snapshot = cloneChessSnapshot(g);
+        const moveSnapshot = cloneChessMoveSnapshot(g);
         const res = executeChessMove(g, from, to, promotion);
         if (res.ok === false) return { ok: false, error: res.error, status: 400 };
         room.chessSnapshots = [...(room.chessSnapshots ?? []), snapshot];
+        res.nextState.moveHistory = [...(g.moveHistory ?? []), moveSnapshot];
         const nextId = res.nextState.turn === 'w' ? res.nextState.whiteId : res.nextState.blackId;
         const nextP = room.players.find((p) => p.id === nextId);
         res.nextState.nextBotMoveAt = !res.nextState.winnerId && nextP?.isBot ? now + 750 : undefined;
@@ -7679,6 +8298,29 @@ export async function performRoomAction(
             content: `♟️ 게임 종료: ${res.nextState.winReason}`,
           });
         }
+        persistSnapshot(true);
+        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+      }
+
+      if (sub === 'surrender') {
+        if (g.winnerId) return { ok: false, error: '이미 종료된 대국입니다.', status: 400 };
+        if (playerId !== g.whiteId && playerId !== g.blackId) {
+          return { ok: false, error: '대국 참여자만 항복할 수 있습니다.', status: 403 };
+        }
+        const oppId = playerId === g.whiteId ? g.blackId : g.whiteId;
+        const loserName = room.players.find((p) => p.id === playerId)?.nickname ?? player.nickname;
+        const winnerName = room.players.find((p) => p.id === oppId)?.nickname ?? '상대방';
+        g.winnerId = oppId;
+        g.winReason = `${loserName}님이 항복하여 ${winnerName}님이 승리했습니다!`;
+        g.takebackRequest = null;
+        g.nextBotMoveAt = undefined;
+        ensureVersionBump();
+        pushMessage(room, {
+          type: 'system',
+          senderId: 'system',
+          senderName: '정통 체스',
+          content: `🏳️ ${loserName}님이 항복하여 ${winnerName}님이 승리했습니다!`,
+        });
         persistSnapshot(true);
         return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
       }
@@ -7706,18 +8348,17 @@ export async function performRoomAction(
           return { ok: false, error: '본인의 수를 둔 이후에만 무르기를 요청할 수 있습니다.', status: 400 };
         }
 
-        const snapshots = room.chessSnapshots ?? [];
         const oppId = playerId === g.whiteId ? g.blackId : g.whiteId;
         const oppPlayer = room.players.find((p) => p.id === oppId);
 
         if (oppPlayer?.isBot) {
-          const restored = snapshots[targetIdx] ? cloneChessSnapshot(snapshots[targetIdx]) : null;
+          const restored = restoreChessToMoveIndex(g, room, targetIdx);
           if (!restored) {
             return { ok: false, error: '이전 수 스냅샷을 찾을 수 없습니다.', status: 400 };
           }
           restored.stateVersion = preVersion + 1;
           restored.updatedAt = now;
-          room.chessSnapshots = snapshots.slice(0, targetIdx);
+          room.chessSnapshots = (room.chessSnapshots ?? []).slice(0, targetIdx);
           room.activeGame = restored;
           pushMessage(room, {
             type: 'system',
@@ -7765,17 +8406,14 @@ export async function performRoomAction(
               break;
             }
           }
-          const snapshots = room.chessSnapshots ?? [];
-          const restored = targetIdx >= 0 && snapshots[targetIdx]
-            ? cloneChessSnapshot(snapshots[targetIdx])
-            : null;
+          const restored = targetIdx >= 0 ? restoreChessToMoveIndex(g, room, targetIdx) : null;
           if (!restored) {
             g.takebackRequest = null;
             return { ok: false, error: '되돌릴 수 있는 스냅샷이 없습니다.', status: 400 };
           }
           restored.stateVersion = preVersion + 1;
           restored.updatedAt = now;
-          room.chessSnapshots = snapshots.slice(0, targetIdx);
+          room.chessSnapshots = (room.chessSnapshots ?? []).slice(0, targetIdx);
           room.activeGame = restored;
           pushMessage(room, {
             type: 'system',
@@ -8347,6 +8985,364 @@ export async function performRoomAction(
       tickFarmGame(room, g, now);
       return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
     }
+
+    if (g.type === 'badminton') {
+      tickBadmintonGame(room, g, now);
+      const isP1 = playerId === g.p1Id;
+      const isP2 = playerId === g.p2Id;
+
+      if (sub === 'sync' && g.phase !== 'ENDED') {
+        if (isP1) {
+          const nx = Number(body.x);
+          const ny = Number(body.y);
+          const nvx = Number(body.vx);
+          const nvy = Number(body.vy);
+          if (Number.isFinite(nx)) g.p1.x = Math.max(28, Math.min(456, nx));
+          if (Number.isFinite(ny)) g.p1.y = Math.max(200, Math.min(BADMINTON_FLOOR_Y, ny));
+          if (Number.isFinite(nvx)) g.p1.vx = nvx;
+          if (Number.isFinite(nvy)) g.p1.vy = nvy;
+          const swSeq = Number(body.swingSeq);
+          if (Number.isFinite(swSeq) && swSeq > g.p1.swingSeq) {
+            g.p1.swingSeq = swSeq;
+            g.p1.swingIsSmash = Boolean(body.swingIsSmash);
+          }
+          g.p1.updatedAt = now;
+
+          if (g.p2IsBot && body.botX !== undefined) {
+            const bx = Number(body.botX);
+            const by = Number(body.botY);
+            const bvx = Number(body.botVx);
+            const bvy = Number(body.botVy);
+            if (Number.isFinite(bx)) g.p2.x = Math.max(504, Math.min(932, bx));
+            if (Number.isFinite(by)) g.p2.y = Math.max(200, Math.min(BADMINTON_FLOOR_Y, by));
+            if (Number.isFinite(bvx)) g.p2.vx = bvx;
+            if (Number.isFinite(bvy)) g.p2.vy = bvy;
+            const bSw = Number(body.botSwingSeq);
+            if (Number.isFinite(bSw) && bSw > g.p2.swingSeq) {
+              g.p2.swingSeq = bSw;
+              g.p2.swingIsSmash = Boolean(body.botSwingIsSmash);
+            }
+            g.p2.updatedAt = now;
+          }
+        } else if (isP2) {
+          const nx = Number(body.x);
+          const ny = Number(body.y);
+          const nvx = Number(body.vx);
+          const nvy = Number(body.vy);
+          if (Number.isFinite(nx)) g.p2.x = Math.max(504, Math.min(932, nx));
+          if (Number.isFinite(ny)) g.p2.y = Math.max(200, Math.min(BADMINTON_FLOOR_Y, ny));
+          if (Number.isFinite(nvx)) g.p2.vx = nvx;
+          if (Number.isFinite(nvy)) g.p2.vy = nvy;
+          const swSeq = Number(body.swingSeq);
+          if (Number.isFinite(swSeq) && swSeq > g.p2.swingSeq) {
+            g.p2.swingSeq = swSeq;
+            g.p2.swingIsSmash = Boolean(body.swingIsSmash);
+          }
+          g.p2.updatedAt = now;
+        }
+        ensureVersionBump();
+        persistSnapshot(false);
+        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+      }
+
+      if (sub === 'hit' && (g.phase === 'SERVE' || g.phase === 'PLAY')) {
+        const rallySeq = Number(body.rallySeq);
+        const hitSeq = Number(body.hitSeq);
+        const hitterSide: 1 | 2 = body.hitterSide === 2 ? 2 : 1;
+        const authorized =
+          (hitterSide === 1 && isP1) ||
+          (hitterSide === 2 && (isP2 || (g.p2IsBot && isP1)));
+        if (
+          authorized &&
+          rallySeq === g.rallySeq &&
+          Number.isFinite(hitSeq) &&
+          hitSeq > g.shuttle.hitSeq
+        ) {
+          const sx = Number(body.sx);
+          const sy = Number(body.sy);
+          const svx = Number(body.svx);
+          const svy = Number(body.svy);
+          g.phase = 'PLAY';
+          g.shuttle = {
+            x: Number.isFinite(sx) ? Math.max(18, Math.min(942, sx)) : g.shuttle.x,
+            y: Number.isFinite(sy) ? Math.max(14, Math.min(BADMINTON_FLOOR_Y, sy)) : g.shuttle.y,
+            vx: Number.isFinite(svx) ? svx : 0,
+            vy: Number.isFinite(svy) ? svy : 0,
+            isSmash: Boolean(body.isSmash),
+            lastHitBy: hitterSide,
+            hitSeq,
+            updatedAt: now,
+          };
+          const targetPlayer = hitterSide === 1 ? g.p1 : g.p2;
+          const px = Number(body.px);
+          const py = Number(body.py);
+          const swSeq = Number(body.swingSeq);
+          if (Number.isFinite(px)) {
+            targetPlayer.x =
+              hitterSide === 1 ? Math.max(28, Math.min(456, px)) : Math.max(504, Math.min(932, px));
+          }
+          if (Number.isFinite(py)) {
+            targetPlayer.y = Math.max(200, Math.min(BADMINTON_FLOOR_Y, py));
+          }
+          if (Number.isFinite(swSeq) && swSeq > targetPlayer.swingSeq) {
+            targetPlayer.swingSeq = swSeq;
+            targetPlayer.swingIsSmash = Boolean(body.isSmash);
+          }
+          targetPlayer.updatedAt = now;
+          ensureVersionBump();
+          persistSnapshot(false);
+        }
+        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+      }
+
+      if (sub === 'point' && g.phase === 'PLAY') {
+        const rallySeq = Number(body.rallySeq);
+        if ((isP1 || isP2) && rallySeq === g.rallySeq) {
+          const scorerSide: 1 | 2 = body.scorerSide === 2 ? 2 : 1;
+          if (scorerSide === 1) g.score1 += 1;
+          else g.score2 += 1;
+
+          g.serverSide = scorerSide;
+          const scorerName =
+            room.players.find((p) => p.id === (scorerSide === 1 ? g.p1Id : g.p2Id))?.nickname ??
+            (scorerSide === 1 ? 'Player 1' : 'Player 2');
+          g.lastPointBanner =
+            body.reason === 'net'
+              ? `🥅 네트 걸림! ${scorerName} +1점`
+              : `🏸 ${scorerName} 득점! (${g.score1} : ${g.score2})`;
+
+          if (g.score1 >= g.targetScore || g.score2 >= g.targetScore) {
+            g.phase = 'ENDED';
+            g.winnerId = scorerSide === 1 ? g.p1Id : g.p2Id;
+            g.winReason = `${scorerName}님이 ${g.score1} : ${g.score2}로 승리했습니다!`;
+            pushMessage(room, {
+              type: 'system',
+              senderId: 'system',
+              senderName: '스틱맨 배드민턴',
+              content: `🏆 ${g.winReason}`,
+            });
+          } else {
+            g.phase = 'POINT_PAUSE';
+            g.phaseEndsAt = now + 1050;
+          }
+          ensureVersionBump();
+          persistSnapshot(true);
+        }
+        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+      }
+
+      return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+    }
+
+    if (g.type === 'brawl') {
+      tickBrawlGame(room, g, now);
+      const isP1 = playerId === g.p1Id;
+      const isP2 = playerId === g.p2Id;
+      const validActions = new Set<BrawlActionKind>([
+        'idle',
+        'walk',
+        'jump',
+        'guard',
+        'combo1',
+        'combo2',
+        'combo3',
+        'special',
+        'hurt',
+        'ko',
+      ]);
+
+      if (sub === 'sync' && g.phase !== 'ENDED') {
+        if (isP1) {
+          const nx = Number(body.x);
+          const ny = Number(body.y);
+          const nvx = Number(body.vx);
+          const nvy = Number(body.vy);
+          if (Number.isFinite(nx)) g.p1.x = Math.max(46, Math.min(914, nx));
+          if (Number.isFinite(ny)) g.p1.y = Math.max(120, Math.min(BRAWL_FLOOR_Y, ny));
+          if (Number.isFinite(nvx)) g.p1.vx = nvx;
+          if (Number.isFinite(nvy)) g.p1.vy = nvy;
+          if (body.facing === 1 || body.facing === -1) g.p1.facing = body.facing;
+          if (typeof body.guarding === 'boolean') g.p1.guarding = body.guarding;
+          if (typeof body.action === 'string' && validActions.has(body.action as BrawlActionKind)) {
+            g.p1.action = body.action as BrawlActionKind;
+          }
+          const aSeq = Number(body.actionSeq);
+          if (Number.isFinite(aSeq) && aSeq > g.p1.actionSeq) {
+            g.p1.actionSeq = aSeq;
+          }
+          g.p1.updatedAt = now;
+
+          if (g.p2IsBot && body.botX !== undefined) {
+            const bx = Number(body.botX);
+            const by = Number(body.botY);
+            const bvx = Number(body.botVx);
+            const bvy = Number(body.botVy);
+            if (Number.isFinite(bx)) g.p2.x = Math.max(46, Math.min(914, bx));
+            if (Number.isFinite(by)) g.p2.y = Math.max(120, Math.min(BRAWL_FLOOR_Y, by));
+            if (Number.isFinite(bvx)) g.p2.vx = bvx;
+            if (Number.isFinite(bvy)) g.p2.vy = bvy;
+            if (body.botFacing === 1 || body.botFacing === -1) g.p2.facing = body.botFacing;
+            if (typeof body.botGuarding === 'boolean') g.p2.guarding = body.botGuarding;
+            if (
+              typeof body.botAction === 'string' &&
+              validActions.has(body.botAction as BrawlActionKind)
+            ) {
+              g.p2.action = body.botAction as BrawlActionKind;
+            }
+            const bSeq = Number(body.botActionSeq);
+            if (Number.isFinite(bSeq) && bSeq > g.p2.actionSeq) {
+              g.p2.actionSeq = bSeq;
+            }
+            g.p2.updatedAt = now;
+          }
+        } else if (isP2) {
+          const nx = Number(body.x);
+          const ny = Number(body.y);
+          const nvx = Number(body.vx);
+          const nvy = Number(body.vy);
+          if (Number.isFinite(nx)) g.p2.x = Math.max(46, Math.min(914, nx));
+          if (Number.isFinite(ny)) g.p2.y = Math.max(120, Math.min(BRAWL_FLOOR_Y, ny));
+          if (Number.isFinite(nvx)) g.p2.vx = nvx;
+          if (Number.isFinite(nvy)) g.p2.vy = nvy;
+          if (body.facing === 1 || body.facing === -1) g.p2.facing = body.facing;
+          if (typeof body.guarding === 'boolean') g.p2.guarding = body.guarding;
+          if (typeof body.action === 'string' && validActions.has(body.action as BrawlActionKind)) {
+            g.p2.action = body.action as BrawlActionKind;
+          }
+          const aSeq = Number(body.actionSeq);
+          if (Number.isFinite(aSeq) && aSeq > g.p2.actionSeq) {
+            g.p2.actionSeq = aSeq;
+          }
+          g.p2.updatedAt = now;
+        }
+        ensureVersionBump();
+        persistSnapshot(false);
+        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+      }
+
+      if (sub === 'special' && g.phase === 'FIGHT') {
+        const roundSeq = Number(body.roundSeq);
+        const side: 1 | 2 = body.side === 2 ? 2 : 1;
+        const authorized =
+          (side === 1 && isP1) || (side === 2 && (isP2 || (g.p2IsBot && isP1)));
+        const fighter = side === 1 ? g.p1 : g.p2;
+        if (authorized && roundSeq === g.roundSeq && fighter.energy >= 45) {
+          fighter.energy = Math.max(0, fighter.energy - 50);
+          fighter.action = 'special';
+          const aSeq = Number(body.actionSeq);
+          fighter.actionSeq =
+            Number.isFinite(aSeq) && aSeq > fighter.actionSeq ? aSeq : fighter.actionSeq + 1;
+          fighter.guarding = false;
+          fighter.updatedAt = now;
+
+          const projId =
+            typeof body.projId === 'string' && body.projId
+              ? body.projId
+              : `proj_${side}_${g.roundSeq}_${now}`;
+          if (!g.projectiles.some((p) => p.id === projId)) {
+            const px = Number(body.x);
+            const py = Number(body.y);
+            const pvx = Number(body.vx);
+            g.projectiles.push({
+              id: projId,
+              ownerSide: side,
+              x: Number.isFinite(px) ? Math.max(40, Math.min(920, px)) : fighter.x,
+              y: Number.isFinite(py) ? Math.max(100, Math.min(BRAWL_FLOOR_Y, py)) : fighter.y - 44,
+              vx: Number.isFinite(pvx) ? pvx : fighter.facing * 650,
+              createdAt: now,
+            });
+          }
+          g.projectiles = g.projectiles.filter((p) => now - p.createdAt < 2200).slice(-8);
+          ensureVersionBump();
+          persistSnapshot(false);
+        }
+        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+      }
+
+      if (sub === 'hit' && g.phase === 'FIGHT') {
+        const roundSeq = Number(body.roundSeq);
+        const attackerSide: 1 | 2 = body.attackerSide === 2 ? 2 : 1;
+        const victimSide: 1 | 2 = attackerSide === 1 ? 2 : 1;
+        const authorized =
+          (attackerSide === 1 && isP1) ||
+          (attackerSide === 2 && (isP2 || (g.p2IsBot && isP1)));
+        const hitId = typeof body.hitId === 'string' ? body.hitId : '';
+        if (!room.brawlExtras) room.brawlExtras = { processedHitIds: [] };
+
+        if (
+          authorized &&
+          roundSeq === g.roundSeq &&
+          hitId &&
+          !room.brawlExtras.processedHitIds.includes(hitId)
+        ) {
+          room.brawlExtras.processedHitIds.push(hitId);
+          if (room.brawlExtras.processedHitIds.length > 60) {
+            room.brawlExtras.processedHitIds = room.brawlExtras.processedHitIds.slice(-60);
+          }
+
+          if (typeof body.projId === 'string' && body.projId) {
+            g.projectiles = g.projectiles.filter((p) => p.id !== body.projId);
+          }
+
+          const victim = victimSide === 1 ? g.p1 : g.p2;
+          const attacker = attackerSide === 1 ? g.p1 : g.p2;
+          const kind: BrawlAttackKind =
+            body.kind === 'combo2' || body.kind === 'combo3' || body.kind === 'special'
+              ? body.kind
+              : 'combo1';
+          const baseDmg =
+            kind === 'special' ? 22 : kind === 'combo3' ? 14 : kind === 'combo2' ? 10 : 8;
+          const blocked = Boolean(victim.guarding);
+          const finalDmg = blocked ? Math.max(1, Math.round(baseDmg * 0.2)) : baseDmg;
+          const isHeavy = kind === 'combo3' || kind === 'special';
+
+          victim.hp = Math.max(0, victim.hp - finalDmg);
+          attacker.energy = Math.min(100, attacker.energy + (blocked ? 4 : 8));
+          victim.energy = Math.min(100, victim.energy + 5);
+
+          g.lastHit = {
+            hitSeq: (g.lastHit?.hitSeq ?? 0) + 1,
+            attackerSide,
+            victimSide,
+            kind,
+            damage: finalDmg,
+            blocked,
+            isHeavy,
+            x: Number.isFinite(Number(body.x)) ? Number(body.x) : victim.x,
+            y: Number.isFinite(Number(body.y)) ? Number(body.y) : victim.y - 44,
+            knockVx: Number.isFinite(Number(body.knockVx)) ? Number(body.knockVx) : 0,
+            knockVy: Number.isFinite(Number(body.knockVy)) ? Number(body.knockVy) : 0,
+            timestamp: now,
+          };
+
+          if (victim.hp <= 0) {
+            victim.action = 'ko';
+            victim.guarding = false;
+            if (attackerSide === 1) g.wins1 += 1;
+            else g.wins2 += 1;
+
+            const attackerName =
+              room.players.find((p) => p.id === attacker.id)?.nickname ??
+              (attackerSide === 1 ? 'Player 1' : 'Player 2');
+            g.phase = 'ROUND_END';
+            g.phaseEndsAt = now + 1500;
+            g.lastBanner =
+              g.wins1 >= g.targetWins || g.wins2 >= g.targetWins
+                ? `🏆 K.O.! ${attackerName} 승리!`
+                : `💥 K.O.! ${attackerName} 라운드 승!`;
+            g.projectiles = [];
+            persistSnapshot(true);
+          } else {
+            persistSnapshot(false);
+          }
+
+          ensureVersionBump();
+        }
+        return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+      }
+
+      return { ok: true, room: sanitizeRoomForPlayer(room, playerId) };
+    }
   }
 
   return { ok: false, error: '알 수 없는 요청입니다.', status: 400 };
@@ -8380,7 +9376,7 @@ async function readBodySafe(req: any): Promise<any> {
     await new Promise<void>((resolve, reject) => {
       req.on('data', (chunk: Uint8Array) => {
         total += chunk.length;
-        if (total > 2 * 1024 * 1024) {
+        if (total > 4 * 1024 * 1024) {
           reject(new Error('요청 크기가 너무 큽니다.'));
           return;
         }

@@ -45,6 +45,8 @@ import { CatchMindGame } from './components/games/CatchMindGame';
 import { BombGame } from './components/games/BombGame';
 import { PicoGame } from './components/games/PicoGame';
 import { FarmGame } from './components/games/FarmGame';
+import { BadmintonGame } from './components/games/BadmintonGame';
+import { BrawlGame } from './components/games/BrawlGame';
 
 const PROFILE_STORAGE_KEY = 'crown_lounge_profile_v1';
 const ROOM_SESSION_KEY = 'diskord_current_room_v1';
@@ -349,7 +351,8 @@ export default function App() {
 
       const gType = nextRoom.activeGame?.type ?? '';
       const gId = getActiveGameId(nextRoom.activeGame) ?? '';
-      const isIsolatedCanvasGame = gType === 'pico' || gType === 'farm';
+      const isIsolatedCanvasGame =
+        gType === 'pico' || gType === 'farm' || gType === 'badminton' || gType === 'brawl';
 
       const playersFp = nextRoom.players
         .map((p) => `${p.id}:${p.nickname}:${p.isReady ? 1 : 0}:${p.isBot ? 1 : 0}`)
@@ -895,8 +898,8 @@ export default function App() {
       const hidden = typeof document !== 'undefined' && document.hidden;
       if (hidden) return 3500;
       const gType = roomRef.current?.activeGame?.type;
-      if (gType === 'pico' || gType === 'farm') {
-        return 170;
+      if (gType === 'pico' || gType === 'farm' || gType === 'badminton' || gType === 'brawl') {
+        return 120;
       }
       if (Date.now() < burstUntilRef.current) {
         return 300;
@@ -1480,6 +1483,32 @@ export default function App() {
       return (
         <FarmGame
           key={`${currentRoom.id}:farm`}
+          latestRoomRef={roomRef}
+          myId={profile.id}
+          onAction={runArcadeAction}
+          onRematch={handleRematch}
+          onEndGame={handleEndGame}
+        />
+      );
+    }
+
+    if (g.type === 'badminton') {
+      return (
+        <BadmintonGame
+          key={`${currentRoom.id}:badminton`}
+          latestRoomRef={roomRef}
+          myId={profile.id}
+          onAction={runArcadeAction}
+          onRematch={handleRematch}
+          onEndGame={handleEndGame}
+        />
+      );
+    }
+
+    if (g.type === 'brawl') {
+      return (
+        <BrawlGame
+          key={`${currentRoom.id}:brawl`}
           latestRoomRef={roomRef}
           myId={profile.id}
           onAction={runArcadeAction}

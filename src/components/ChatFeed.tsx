@@ -10,6 +10,44 @@ import {
 
 const QUICK_REACTIONS = ['👍', '😂', '🔥', '👑', '😮'];
 const URL_SPLIT_REGEX = /(https?:\/\/[^\s<>"'`]+)/g;
+const MAX_CLIPBOARD_GIF_BYTES = 1.5 * 1024 * 1024;
+const DATA_GIF_REGEX = /^data:image\/gif;base64,[A-Za-z0-9+/=]+$/i;
+
+function isAnimatedImageUrl(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (/\.(gif|webp)$/i.test(parsed.pathname)) {
+      return parsed.href;
+    }
+    // Support Tenor/Giphy direct GIF links that carry format in query or path segment
+    const host = parsed.hostname.toLowerCase();
+    if (
+      (host.includes('giphy.com') || host.includes('tenor.com')) &&
+      /\.gif($|[/?#])/i.test(parsed.href)
+    ) {
+      return parsed.href;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function extractAnimatedUrls(content: string): string[] {
+  const urls: string[] = [];
+  const seen = new Set<string>();
+  const matches = content.match(URL_SPLIT_REGEX) ?? [];
+  for (const raw of matches) {
+    const clean = raw.replace(/[.,!?;:)\]]+$/, '');
+    const valid = isAnimatedImageUrl(clean);
+    if (valid && !seen.has(valid)) {
+      seen.add(valid);
+      urls.push(valid);
+    }
+  }
+  return urls;
+}
 
 function renderRichText(content: string, knownNicknames: string[]): React.ReactNode {
   if (!content) return null;
@@ -210,12 +248,33 @@ const ChatMessageRow = React.memo<ChatMessageRowProps>(
                 총 {totalPollVotes}명 참여
               </div>
             </div>
+          ) : DATA_GIF_REGEX.test(msg.content.trim()) ? (
+            <div className="mt-1.5">
+              <img
+                src={msg.content.trim()}
+                alt="GIF"
+                className="max-h-52 w-auto rounded-lg object-contain bg-black/20"
+                loading="lazy"
+              />
+            </div>
           ) : (
-            <p
-              className={`${compact ? 'text-xs' : 'text-sm'} text-zinc-200 break-words leading-relaxed mt-0.5 whitespace-pre-wrap`}
-            >
-              {renderRichText(msg.content, knownNicknames)}
-            </p>
+            <div className="mt-0.5 space-y-1.5">
+              <p
+                className={`${compact ? 'text-xs' : 'text-sm'} text-zinc-200 break-words leading-relaxed whitespace-pre-wrap`}
+              >
+                {renderRichText(msg.content, knownNicknames)}
+              </p>
+              {extractAnimatedUrls(msg.content).map((gifUrl) => (
+                <div key={gifUrl}>
+                  <img
+                    src={gifUrl}
+                    alt="GIF"
+                    className="max-h-52 w-auto rounded-lg object-contain bg-black/20"
+                    loading="lazy"
+                  />
+                </div>
+              ))}
+            </div>
           )}
 
           {/* Existing reactions */}
@@ -329,12 +388,14 @@ export const ChatFeed: React.FC<ChatFeedProps> = ({
 }) => {
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [pasteWarning, setPasteWarning] = useState<string | null>(null);
   const [reactOpenFor, setReactOpenFor] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [mentionTrigger, setMentionTrigger] = useState<MentionTriggerMatch | null>(null);
   const [mentionIdx, setMentionIdx] = useState(0);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const pasteWarnTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'auto' });
@@ -464,6 +525,71 @@ export const ChatFeed: React.FC<ChatFeedProps> = ({
     }
   };
 
+  const showPasteWarning = useCallback((msg: string) => {
+    setPasteWarning(msg);
+    if (pasteWarnTimerRef.current) clearTimeout(pasteWarnTimerRef.current);
+    pasteWarnTimerRef.current = setTimeout(() => {
+      setPasteWarning((prev) => (prev === msg ? null : prev));
+    }, 3500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (pasteWarnTimerRef.current) clearTimeout(pasteWarnTimerRef.current);
+    };
+  }, []);
+
+  const handlePaste = useCallback(
+    (e: React.ClipboardEvent<HTMLInputElement>) => {
+      const items = e.clipboardData?.items;
+      if (!items || sending) return;
+
+      let gifFile: File | null = null;
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (item.kind === 'file' && item.type === 'image/gif') {
+          gifFile = item.getAsFile();
+          if (gifFile) break;
+        }
+      }
+      if (!gifFile && e.clipboardData?.files) {
+        for (let i = 0; i < e.clipboardData.files.length; i++) {
+          const f = e.clipboardData.files[i];
+          if (f.type === 'image/gif') {
+            gifFile = f;
+            break;
+          }
+        }
+      }
+      if (!gifFile) return;
+
+      e.preventDefault();
+      if (gifFile.size > MAX_CLIPBOARD_GIF_BYTES) {
+        showPasteWarning('🚫 GIF는 1.5MB 이하만 붙여넣을 수 있습니다!');
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = async () => {
+        const result = typeof reader.result === 'string' ? reader.result : '';
+        if (!DATA_GIF_REGEX.test(result)) {
+          showPasteWarning('🚫 올바른 GIF 데이터만 붙여넣을 수 있습니다.');
+          return;
+        }
+        setSending(true);
+        try {
+          await onSendMessage(result);
+        } catch (err: any) {
+          showPasteWarning(err?.message || 'GIF 전송에 실패했습니다.');
+        } finally {
+          setSending(false);
+        }
+      };
+      reader.readAsDataURL(gifFile);
+    },
+    [onSendMessage, sending, showPasteWarning]
+  );
+
   return (
     <div className="flex flex-col h-full min-h-0">
       <div
@@ -535,6 +661,12 @@ export const ChatFeed: React.FC<ChatFeedProps> = ({
           </div>
         )}
 
+        {pasteWarning && (
+          <div className="mx-3 mb-1.5 px-3 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/35 text-xs font-medium text-rose-200">
+            {pasteWarning}
+          </div>
+        )}
+
         <form
           onSubmit={handleSubmit}
           className={`${compact ? 'p-2.5' : 'px-5 py-3.5'} border-t border-white/7 flex items-center gap-2 bg-[#2b2d31]`}
@@ -574,6 +706,7 @@ export const ChatFeed: React.FC<ChatFeedProps> = ({
               updateMentionTrigger(e.currentTarget.value, e.currentTarget.selectionStart);
             }}
             onKeyDown={handleInputKeyDown}
+            onPaste={handlePaste}
             maxLength={1000}
             placeholder={placeholder}
             className="flex-1 min-w-0 h-10 px-3.5 rounded-xl bg-[#1e1f22] border border-white/10 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400"

@@ -67,7 +67,9 @@ export const NotificationToast: React.FC<NotificationToastProps> = React.memo(({
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-zinc-300 line-clamp-2 leading-relaxed break-words">
-                  {notification.content}
+                  {notification.content.startsWith('data:image/gif;base64,')
+                    ? '🎞️ GIF 이미지'
+                    : notification.content}
                 </p>
               </div>
 

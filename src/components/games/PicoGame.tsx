@@ -53,8 +53,11 @@ interface RemoteCatDisplay {
   y: number;
   prevX: number;
   prevY: number;
+  targetX: number;
+  targetY: number;
   vx: number;
   vy: number;
+  lastSyncAt: number;
   facing: 1 | -1;
   onGround: boolean;
   alive: boolean;
@@ -104,6 +107,7 @@ function createInitialSim(g: PicoState, myId: string): SimWorld {
   const myServer = g.players[myId];
   const sp = def.spawns[0] ?? { x: 60, y: 444 };
 
+  const nowPerf = typeof performance !== 'undefined' ? performance.now() : 0;
   const remoteCats: Record<string, RemoteCatDisplay> = {};
   for (const [pid, p] of Object.entries(g.players)) {
     if (pid === myId) continue;
@@ -112,8 +116,11 @@ function createInitialSim(g: PicoState, myId: string): SimWorld {
       y: p.y,
       prevX: p.x,
       prevY: p.y,
+      targetX: p.x,
+      targetY: p.y,
       vx: p.vx,
       vy: p.vy,
+      lastSyncAt: nowPerf,
       facing: p.facing,
       onGround: p.onGround,
       alive: p.alive,
@@ -253,6 +260,7 @@ export const PicoGame: React.FC<PicoGameProps> = React.memo(
       y: simRef.current.myCat.y,
       enteredDoor: simRef.current.myCat.enteredDoor,
     });
+    const lastSentStoppedRef = useRef<boolean>(true);
     const lastSeenTickRef = useRef<number>(initialGame.tickSeq);
     const prevPhaseRef = useRef<PicoState['phase']>(initialGame.phase);
     const prevDoorUnlockedRef = useRef<boolean>(initialGame.doorUnlocked);
@@ -529,15 +537,24 @@ export const PicoGame: React.FC<PicoGameProps> = React.memo(
 
       sim.elapsed += dt;
 
-      // 1. Lerp remote cats (0.22 per 60fps frame) and record prevX/prevY for head-stack carry
-      for (const [pid, rc] of Object.entries(sim.remoteCats)) {
-        const sp = g.players[pid];
-        if (!sp) continue;
+      // 1. Smooth velocity-extrapolated lerp (capped at 150ms) for remote cats and record prevX/prevY for head-stack carry
+      const nowPerf = performance.now();
+      const remoteAlpha = 1 - Math.exp(-15 * dt);
+      for (const rc of Object.values(sim.remoteCats)) {
         rc.prevX = rc.x;
         rc.prevY = rc.y;
-        rc.x += (sp.x - rc.x) * 0.22;
-        rc.y += (sp.y - rc.y) * 0.22;
-        if (Math.abs(sp.vx) > 10 && sp.onGround) {
+        const distToTarget = Math.hypot(rc.targetX - rc.x, rc.targetY - rc.y);
+        if (distToTarget > 220) {
+          rc.x = rc.targetX;
+          rc.y = rc.targetY;
+        } else {
+          const extrapSec = Math.min(0.15, Math.max(0, (nowPerf - rc.lastSyncAt) / 1000));
+          const predX = Math.max(0, Math.min(PICO_WORLD_W - CAT_W, rc.targetX + rc.vx * extrapSec));
+          const predY = Math.max(-60, Math.min(PICO_WORLD_H, rc.targetY + rc.vy * extrapSec));
+          rc.x += (predX - rc.x) * remoteAlpha;
+          rc.y += (predY - rc.y) * remoteAlpha;
+        }
+        if ((Math.hypot(rc.x - rc.prevX, rc.y - rc.prevY) > 0.25 || Math.abs(rc.vx) > 10) && rc.onGround) {
           rc.walkPhase += dt * 14;
         }
       }
@@ -932,13 +949,15 @@ export const PicoGame: React.FC<PicoGameProps> = React.memo(
         soundFX.playPop();
       }
 
-      // 10. Throttled 10Hz sync (100ms, ONLY when moved > 2px or important event)
+      // 10. Fast 85ms position sync while moving + settle sync on stop + immediate event sync
       const hasImportantEvent =
         sim.pendingGrabKey ||
         sim.pendingUnlockDoor ||
         (myCat.enteredDoor && !lastSentPosRef.current.enteredDoor) ||
         sim.pendingCrumbleIds.size > 0 ||
         Boolean(cratePushAction);
+      const isMoving = Math.abs(myCat.vx) > 1 || Math.abs(myCat.vy) > 1;
+      const stoppedJustNow = !lastSentStoppedRef.current && !isMoving;
       const movedDist = Math.hypot(
         myCat.x - lastSentPosRef.current.x,
         myCat.y - lastSentPosRef.current.y
@@ -946,7 +965,9 @@ export const PicoGame: React.FC<PicoGameProps> = React.memo(
       const nowMs = performance.now();
       if (
         !syncInFlightRef.current &&
-        (hasImportantEvent || (movedDist > 2 && nowMs - lastSyncSentAtRef.current >= 100))
+        (hasImportantEvent ||
+          stoppedJustNow ||
+          ((isMoving || movedDist > 1.5) && nowMs - lastSyncSentAtRef.current >= 85))
       ) {
         syncInFlightRef.current = true;
         lastSyncSentAtRef.current = nowMs;
@@ -955,6 +976,7 @@ export const PicoGame: React.FC<PicoGameProps> = React.memo(
           y: myCat.y,
           enteredDoor: myCat.enteredDoor,
         };
+        lastSentStoppedRef.current = !isMoving;
         const crumblesToSend = Array.from(sim.pendingCrumbleIds);
         const grabKey = sim.pendingGrabKey;
         const unlockDoor = sim.pendingUnlockDoor;
@@ -1362,6 +1384,7 @@ export const PicoGame: React.FC<PicoGameProps> = React.memo(
             delete sim.remoteCats[id];
           }
         }
+        const syncPerfNow = performance.now();
         for (const [pid, sp] of Object.entries(g.players)) {
           if (pid === curId) {
             if (!sp.enteredDoor && sim.myCat.enteredDoor && !g.doorUnlocked) {
@@ -1369,14 +1392,18 @@ export const PicoGame: React.FC<PicoGameProps> = React.memo(
             }
             continue;
           }
-          if (!sim.remoteCats[pid]) {
+          const existing = sim.remoteCats[pid];
+          if (!existing) {
             sim.remoteCats[pid] = {
               x: sp.x,
               y: sp.y,
               prevX: sp.x,
               prevY: sp.y,
+              targetX: sp.x,
+              targetY: sp.y,
               vx: sp.vx,
               vy: sp.vy,
+              lastSyncAt: syncPerfNow,
               facing: sp.facing,
               onGround: sp.onGround,
               alive: sp.alive,
@@ -1385,13 +1412,23 @@ export const PicoGame: React.FC<PicoGameProps> = React.memo(
               walkPhase: 0,
             };
           } else {
-            sim.remoteCats[pid].vx = sp.vx;
-            sim.remoteCats[pid].vy = sp.vy;
-            sim.remoteCats[pid].facing = sp.facing;
-            sim.remoteCats[pid].onGround = sp.onGround;
-            sim.remoteCats[pid].alive = sp.alive;
-            sim.remoteCats[pid].enteredDoor = sp.enteredDoor;
-            sim.remoteCats[pid].color = sp.color;
+            if (
+              existing.targetX !== sp.x ||
+              existing.targetY !== sp.y ||
+              existing.vx !== sp.vx ||
+              existing.vy !== sp.vy
+            ) {
+              existing.targetX = sp.x;
+              existing.targetY = sp.y;
+              existing.vx = sp.vx;
+              existing.vy = sp.vy;
+              existing.lastSyncAt = syncPerfNow;
+            }
+            existing.facing = sp.facing;
+            existing.onGround = sp.onGround;
+            existing.alive = sp.alive;
+            existing.enteredDoor = sp.enteredDoor;
+            existing.color = sp.color;
           }
         }
 
