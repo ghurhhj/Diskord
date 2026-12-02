@@ -46,7 +46,6 @@ import { CatchMindGame } from './components/games/CatchMindGame';
 import { BombGame } from './components/games/BombGame';
 import { BadmintonGame } from './components/games/BadmintonGame';
 import { TdsGame } from './components/games/TdsGame';
-import { AuctionGame } from './components/games/AuctionGame';
 
 const PROFILE_STORAGE_KEY = 'crown_lounge_profile_v1';
 const ROOM_SESSION_KEY = 'diskord_current_room_v1';
@@ -412,7 +411,6 @@ export default function App() {
           : '';
       const isIsolatedCanvasGame =
         gType === 'badminton' ||
-        gType === 'auction' ||
         (gType === 'tds' && gamePhaseFp === 'PLAYING');
 
       const playersFp = nextRoom.players
@@ -974,9 +972,6 @@ export default function App() {
       const gType = roomRef.current?.activeGame?.type;
       if (gType === 'badminton' || gType === 'tds') {
         return 120;
-      }
-      if (gType === 'auction') {
-        return 220;
       }
       if (Date.now() < burstUntilRef.current) {
         return 300;
@@ -1566,19 +1561,6 @@ export default function App() {
           onRematch={handleRematch}
           onEndGame={handleEndGame}
           onTheaterModeChange={handleTdsTheaterModeChange}
-        />
-      );
-    }
-
-    if (g.type === 'auction') {
-      return (
-        <AuctionGame
-          key={`${currentRoom.id}:auction`}
-          latestRoomRef={roomRef}
-          myId={profile.id}
-          onAction={runArcadeAction}
-          onRematch={handleRematch}
-          onEndGame={handleEndGame}
         />
       );
     }

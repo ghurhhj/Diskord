@@ -75,13 +75,6 @@ const GAMES: GameMeta[] = [
     minPlayers: 1,
     desc: '7종 타워 · 3종 고유 맵 · 4단계 난이도',
   },
-  {
-    type: 'auction',
-    icon: '⚖️',
-    name: '배신의 경매장',
-    minPlayers: 2,
-    desc: '8종 괴물 · 필살기 · 비밀 입찰 난투',
-  },
 ];
 
 interface LobbyCenterProps {
