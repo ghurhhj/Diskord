@@ -2411,7 +2411,6 @@ export async function performRoomAction(
       bomb: 2,
       badminton: 2,
       tds: 1,
-      auction: 2,
     };
     if (!minPlayers[gameType]) return { ok: false, error: '지원하지 않는 게임입니다.', status: 400 };
     if (room.players.length < minPlayers[gameType]) {
