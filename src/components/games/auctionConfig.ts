@@ -27,19 +27,19 @@ export const AUCTION_ARENAS: Record<AuctionArenaId, AuctionArenaMeta> = {
   colosseum: {
     id: 'colosseum',
     name: '고대 로마 콜로세움',
-    src: '/maps/arena_colosseum.png',
+    src: '/maps/arena_colosseum.webp',
     accent: '#fbbf24',
   },
   lava: {
     id: 'lava',
     name: '지옥 용암 투기장',
-    src: '/maps/arena_lava.png',
+    src: '/maps/arena_lava.webp',
     accent: '#fb7185',
   },
   ice: {
     id: 'ice',
     name: '만년설 빙결 아레나',
-    src: '/maps/arena_ice.png',
+    src: '/maps/arena_ice.webp',
     accent: '#38bdf8',
   },
 };

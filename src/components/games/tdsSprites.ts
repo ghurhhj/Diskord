@@ -736,10 +736,10 @@ export function loadTdsSprites(): Promise<TdsSpriteRegistry> {
   if (loadingPromise) return loadingPromise;
 
   loadingPromise = Promise.all([
-    loadImage('/sprites/animals_base.png'),
-    loadImage('/sprites/animals_hero.png'),
-    loadImage('/sprites/humans_base.png'),
-    loadImage('/sprites/humans_hero.png'),
+    loadImage('/sprites/animals_base.webp'),
+    loadImage('/sprites/animals_hero.webp'),
+    loadImage('/sprites/humans_base.webp'),
+    loadImage('/sprites/humans_hero.webp'),
   ])
     .then(([animalsBaseImg, animalsHeroImg, humansBaseImg, humansHeroImg]) => {
       const aBase = sliceSheetGrid4Col(animalsBaseImg, 3, '#f59e0b', false, 2);
@@ -790,7 +790,7 @@ export function loadTdsMonsterSprites(): Promise<TdsMonsterRegistry> {
   if (cachedMonsters) return Promise.resolve(cachedMonsters);
   if (loadingMonstersPromise) return loadingMonstersPromise;
 
-  loadingMonstersPromise = loadImage('/sprites/monsters_anim.png')
+  loadingMonstersPromise = loadImage('/sprites/monsters_anim.webp')
     .then((monsterImg) => {
       const reg = sliceMonstersSheet(monsterImg);
       cachedMonsters = reg;
@@ -808,7 +808,7 @@ export function loadTdsPortalSprites(): Promise<TdsPortalSprites> {
   if (cachedPortals) return Promise.resolve(cachedPortals);
   if (loadingPortalsPromise) return loadingPortalsPromise;
 
-  loadingPortalsPromise = loadImage('/sprites/portals.png')
+  loadingPortalsPromise = loadImage('/sprites/portals.webp')
     .then((portalImg) => {
       const reg = slicePortalsSheet(portalImg);
       cachedPortals = reg;

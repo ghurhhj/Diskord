@@ -456,12 +456,12 @@ export async function loadAuctionSprites(): Promise<AuctionSpriteRegistry> {
     const out = createFallbackRegistry();
     await Promise.all([
       sliceSheetIntoRegistry(
-        '/sprites/auction_monsters.png',
+        '/sprites/auction_monsters.webp',
         ['goblin', 'bombknight', 'slime', 'golem'],
         out
       ),
       sliceSheetIntoRegistry(
-        '/sprites/auction_monsters_2.png',
+        '/sprites/auction_monsters_2.webp',
         ['gamblercat', 'vampire', 'mushroom', 'hourglass'],
         out
       ),
