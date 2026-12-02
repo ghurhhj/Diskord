@@ -7,7 +7,8 @@ export type GameType =
   | 'catchmind'
   | 'bomb'
   | 'badminton'
-  | 'tds';
+  | 'tds'
+  | 'auction';
 
 export interface UserProfile {
   id: string;
@@ -411,7 +412,7 @@ export type TdsTowerId =
   | 'gibeom'
   | 'siyoon';
 
-export type TdsMapId = 'meadow' | 'desert' | 'snow' | 'neon' | 'forest';
+export type TdsMapId = 'desert' | 'snow' | 'forest';
 
 export type TdsTargetMode = 'first' | 'strong' | 'last';
 export type TdsDifficulty = 'easy' | 'normal' | 'hard' | 'nightmare';
@@ -488,6 +489,8 @@ export interface TdsState {
   baseHp: number;
   maxBaseHp: number;
   speedMultiplier: 1 | 2;
+  autoSkip?: boolean;
+  waveCanSkip?: boolean;
   cashByPlayer: Record<string, number>;
   damageByPlayer: Record<string, number>;
   killsByPlayer: Record<string, number>;
@@ -501,6 +504,134 @@ export interface TdsState {
   startedAt?: number;
 }
 
+export type AuctionMonsterId =
+  | 'goblin'
+  | 'bombknight'
+  | 'slime'
+  | 'golem'
+  | 'gamblercat'
+  | 'vampire'
+  | 'mushroom'
+  | 'hourglass';
+
+export type AuctionArenaId = 'colosseum' | 'lava' | 'ice';
+
+export type AuctionPhase = 'PICK' | 'BIDDING' | 'BETRAYAL' | 'BATTLE' | 'RESULT';
+
+export type AuctionBoxKind = 'weapon' | 'defense' | 'mystery';
+
+export interface AuctionItemEffect {
+  id: string;
+  name: string;
+  desc: string;
+  icon: string;
+  isCurse?: boolean;
+  atkAdd?: number;
+  atkMult?: number;
+  atkSpeedMult?: number;
+  moveSpeedMult?: number;
+  allStatsMult?: number;
+  critChanceAdd?: number;
+  critMultBonus?: number;
+  hpAdd?: number;
+  regenPerSec?: number;
+  lifestealAdd?: number;
+  thornsAdd?: number;
+  armorAdd?: number;
+  chainLightning?: boolean;
+  chainAlways?: boolean;
+  meteorScroll?: boolean;
+  frostShield?: boolean;
+  reviveOnce?: boolean;
+  reviveExplosionDmg?: number;
+  bombCursePct?: number;
+  atkPenalty?: number;
+  slipCurse?: boolean;
+}
+
+export interface AuctionBox {
+  index: number;
+  kind: AuctionBoxKind;
+  title: string;
+  icon: string;
+  desc: string;
+  isMystery: boolean;
+  isCurse?: boolean;
+  effect: AuctionItemEffect;
+  winnerId?: string | null;
+  winningBid?: number;
+  doubledCost?: boolean;
+}
+
+export interface AuctionPlayerState {
+  id: string;
+  nickname: string;
+  avatarColor: string;
+  avatarEmoji: string;
+  isBot: boolean;
+  monsterId: AuctionMonsterId | null;
+  hp: number;
+  maxHp: number;
+  gold: number;
+  alive: boolean;
+  hasFreeBetrayalCard: boolean;
+  ultimateCooldown: number; // 0 = ready, >0 = rounds remaining (2-round cooldown)
+  items: AuctionItemEffect[];
+  lastRoundWonItem?: AuctionItemEffect | null;
+  lastBattleRank?: number;
+  lastHpDelta?: number;
+  lastGoldDelta?: number;
+}
+
+export interface AuctionBluffEmote {
+  id: string;
+  playerId: string;
+  text: string;
+  at: number;
+}
+
+export interface AuctionUltimateEvent {
+  playerId: string;
+  triggerAtSec: number;
+}
+
+export interface AuctionBattleSummary {
+  rankings: string[];
+  koTimes: Record<string, number>;
+  damageDealt: Record<string, number>;
+  goldStolen?: Record<string, number>;
+  durationSec: number;
+}
+
+export interface AuctionState {
+  id?: string;
+  stateVersion?: number;
+  updatedAt?: number;
+  type: 'auction';
+  phase: AuctionPhase;
+  phaseEndsAt?: number;
+  round: number;
+  maxRounds: number;
+  arenaMap: AuctionArenaId;
+  players: AuctionPlayerState[];
+  boxes: AuctionBox[];
+  eyeingBox: Record<string, number | null>;
+  submittedBids: Record<string, boolean>;
+  myBid?: { boxIndex: number; amount: number; locked: boolean } | null;
+  revealedBids?: Record<string, { boxIndex: number; amount: number }>;
+  bluffEmotes: AuctionBluffEmote[];
+  betrayalEligibleIds: string[];
+  betrayalCardUsedBy: Record<string, 'swap' | 'double_cost'>;
+  betrayalTargetBy?: Record<string, string>;
+  battleSeed: number;
+  battleUltimates?: AuctionUltimateEvent[];
+  battleSummary?: AuctionBattleSummary;
+  lastBanner: string | null;
+  winnerId: string | null;
+  winReason: string | null;
+  startedAt?: number;
+}
+
 export type ActiveGameState =
   | GomokuState
   | ChessState
@@ -510,7 +641,8 @@ export type ActiveGameState =
   | CatchMindState
   | BombState
   | BadmintonState
-  | TdsState;
+  | TdsState
+  | AuctionState;
 
 export interface RoomMessagePreview {
   id: string;

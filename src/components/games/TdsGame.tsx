@@ -18,6 +18,7 @@ import { RulesBadge } from './RulesBadge';
 import {
   buildTdsWavePlan,
   getEnemyBaseStats,
+  getTdsPlayerDifficultyScale,
   isValidTdsBuildSpot,
   rebuildTdsRoadMask,
   TDS_DIFFICULTY_META,
@@ -155,6 +156,7 @@ interface LocalEnemyInterp {
   reward: number;
   distanceTraveled: number;
   facing?: 1 | -1;
+  waveOrigin?: number;
 }
 
 interface LocalDeathAnim {
@@ -183,6 +185,8 @@ interface HudSnapshot {
   baseHp: number;
   maxBaseHp: number;
   speedMultiplier: 1 | 2;
+  autoSkip: boolean;
+  waveCanSkip: boolean;
   myCash: number;
   towers: TdsPlacedTower[];
   damageByPlayer: Record<string, number>;
@@ -209,7 +213,7 @@ const mapImageCache: Partial<Record<TdsMapId, HTMLImageElement>> = {};
 const mapImageErrorCache: Partial<Record<TdsMapId, boolean>> = {};
 
 function prebakeMapCanvas(mapId: TdsMapId, onImageReady?: () => void): HTMLCanvasElement {
-  const map = TDS_MAP_DEFS[mapId] ?? TDS_MAP_DEFS.meadow;
+  const map = TDS_MAP_DEFS[mapId] ?? TDS_MAP_DEFS.desert;
   const c = document.createElement('canvas');
   c.width = TDS_WORLD_W;
   c.height = TDS_WORLD_H;
@@ -668,18 +672,28 @@ export const TdsGame: React.FC<TdsGameProps> = React.memo(
       baseHpLocal: 100,
       waveClearedSentFor: 0,
       wave1StartedAt: 0,
+      waveTotalCount: 0,
+      waveClearedCount: 0,
+      waveCanSkipLocal: false,
     });
 
     const getRoomHud = (): HudSnapshot => {
       const room = latestRoomRef.current;
       const g = room?.activeGame?.type === 'tds' ? room.activeGame : null;
       const serverNowOffset = room?.serverNow ? room.serverNow - Date.now() : 0;
-      const fallbackStartCash = (room?.players?.length ?? 1) <= 1 ? 350 : 280;
+      const fallbackStartCash = (room?.players?.length ?? 1) <= 1 ? 525 : 420;
+      const isHostLocal = room?.hostId === myId;
+      const waveCanSkipNow =
+        g?.phase === 'PLAYING'
+          ? g.waveStatus === 'PREP' ||
+            (g.wave < (g.maxWaves ?? 20) &&
+              (isHostLocal ? simRef.current.waveCanSkipLocal : Boolean(g.waveCanSkip)))
+          : false;
       return {
         phase: g?.phase ?? 'LOBBY',
         phaseEndsAt: g?.phaseEndsAt ?? 0,
-        selectedMap: g?.selectedMap ?? 'meadow',
-        mapChoices: g?.mapChoices ?? ['meadow', 'desert', 'snow'],
+        selectedMap: g?.selectedMap ?? 'desert',
+        mapChoices: g?.mapChoices ?? ['desert', 'snow', 'forest'],
         mapVotes: g?.mapVotes ?? {},
         diffVotes: g?.diffVotes ?? {},
         difficulty: g?.difficulty ?? 'easy',
@@ -690,13 +704,15 @@ export const TdsGame: React.FC<TdsGameProps> = React.memo(
         baseHp: g?.baseHp ?? 100,
         maxBaseHp: g?.maxBaseHp ?? 100,
         speedMultiplier: g?.speedMultiplier ?? 1,
+        autoSkip: Boolean(g?.autoSkip),
+        waveCanSkip: waveCanSkipNow,
         myCash: g?.cashByPlayer?.[myId] ?? fallbackStartCash,
         towers: g?.towers ?? [],
         damageByPlayer: g?.damageByPlayer ?? {},
         killsByPlayer: g?.killsByPlayer ?? {},
         lastBanner: g?.lastBanner ?? null,
         lastRewardCoins: g?.lastRewardCoins ?? 0,
-        isHost: room?.hostId === myId,
+        isHost: isHostLocal,
         players: room?.players ?? [],
         progressByPlayer: room?.tdsProgress ?? {},
         serverNowOffset,
@@ -967,6 +983,9 @@ export const TdsGame: React.FC<TdsGameProps> = React.memo(
             latestRoomRef.current?.activeGame?.type === 'tds'
               ? latestRoomRef.current.activeGame
               : null;
+          if (curG && enemy.waveOrigin === curG.wave) {
+            simRef.current.waveClearedCount += 1;
+          }
           pushDeathAnim(enemy, curG?.wave ?? 1, curG?.maxWaves ?? 20);
         }
       };
@@ -979,7 +998,7 @@ export const TdsGame: React.FC<TdsGameProps> = React.memo(
         enemy.stunImmuneUntil = nowMs + durationMs + 4000;
       };
 
-      const getActiveLanes = (g: TdsState, map = TDS_MAP_DEFS[g.selectedMap] ?? TDS_MAP_DEFS.meadow) => {
+      const getActiveLanes = (g: TdsState, map = TDS_MAP_DEFS[g.selectedMap] ?? TDS_MAP_DEFS.desert) => {
         const ov = g.waypointOverrides?.[g.selectedMap];
         return ov && ov.length > 0 ? ov : map.lanes;
       };
@@ -1012,6 +1031,9 @@ export const TdsGame: React.FC<TdsGameProps> = React.memo(
           simRef.current.spawnedWaveNumber = 0;
           simRef.current.waveClearedSentFor = 0;
           simRef.current.wave1StartedAt = 0;
+          simRef.current.waveTotalCount = 0;
+          simRef.current.waveClearedCount = 0;
+          simRef.current.waveCanSkipLocal = false;
           return;
         }
 
@@ -1021,6 +1043,9 @@ export const TdsGame: React.FC<TdsGameProps> = React.memo(
           simRef.current.wavePlan = [];
           simRef.current.spawnedWaveNumber = 0;
           simRef.current.waveClearedSentFor = 0;
+          simRef.current.waveTotalCount = 0;
+          simRef.current.waveClearedCount = 0;
+          simRef.current.waveCanSkipLocal = false;
           if (g.wave === 1) {
             simRef.current.wave1StartedAt = 0;
           }
@@ -1034,7 +1059,7 @@ export const TdsGame: React.FC<TdsGameProps> = React.memo(
         const speedMult = g.speedMultiplier === 2 ? 2 : 1;
         const effDt = dt * speedMult;
         const nowMs = Date.now();
-        const map = TDS_MAP_DEFS[g.selectedMap] ?? TDS_MAP_DEFS.meadow;
+        const map = TDS_MAP_DEFS[g.selectedMap] ?? TDS_MAP_DEFS.desert;
         const activeLanes = getActiveLanes(g, map);
         const wps = activeLanes[0] ?? map.waypoints;
 
@@ -1173,7 +1198,12 @@ export const TdsGame: React.FC<TdsGameProps> = React.memo(
           // Start wave plan when ACTIVE
           if (g.waveStatus === 'ACTIVE' && simRef.current.spawnedWaveNumber !== g.wave) {
             simRef.current.spawnedWaveNumber = g.wave;
-            simRef.current.wavePlan = buildTdsWavePlan(g.wave, g.difficulty);
+            const nextPlan = buildTdsWavePlan(g.wave, g.difficulty);
+            simRef.current.wavePlan = nextPlan;
+            simRef.current.waveTotalCount = nextPlan.length;
+            simRef.current.waveClearedCount = 0;
+            simRef.current.waveCanSkipLocal = false;
+            simRef.current.waveClearedSentFor = 0;
             simRef.current.spawnTimer = 0.25;
             soundFX.playTdsWave();
           }
@@ -1181,6 +1211,8 @@ export const TdsGame: React.FC<TdsGameProps> = React.memo(
           // Spawn enemies from wave plan (dual-lane alternation on maps with 2 lanes)
           if (g.waveStatus === 'ACTIVE' && simRef.current.wavePlan.length > 0) {
             simRef.current.spawnTimer -= effDt;
+            const activePlayerCount = Math.max(1, room.players.length);
+            const playerScale = getTdsPlayerDifficultyScale(activePlayerCount);
             while (simRef.current.spawnTimer <= 0 && simRef.current.wavePlan.length > 0) {
               const item = simRef.current.wavePlan.shift()!;
               const stats = getEnemyBaseStats(item.kind, g.wave, g.difficulty);
@@ -1189,7 +1221,8 @@ export const TdsGame: React.FC<TdsGameProps> = React.memo(
               const lanePts = activeLanes[laneIdx] ?? wps;
               const startWp = lanePts[0];
               const secondWp = lanePts[1] ?? startWp;
-              const finalHp = item.hpOverride ?? Math.round(stats.hp * item.hpScale);
+              const baseHp = item.hpOverride ?? Math.round(stats.hp * item.hpScale);
+              const finalHp = Math.round(baseHp * playerScale);
               simRef.current.enemies.push({
                 id: `e_${g.wave}_${simRef.current.enemyCounter}`,
                 kind: item.kind,
@@ -1212,6 +1245,7 @@ export const TdsGame: React.FC<TdsGameProps> = React.memo(
                 reward: stats.reward,
                 distanceTraveled: 0,
                 facing: secondWp.x - startWp.x >= 0 ? 1 : -1,
+                waveOrigin: g.wave,
               });
               const nextItem = simRef.current.wavePlan[0];
               simRef.current.spawnTimer += nextItem ? nextItem.delay : 0.6;
@@ -1267,7 +1301,15 @@ export const TdsGame: React.FC<TdsGameProps> = React.memo(
             if (e.wpIdx >= lanePts.length) {
               const leakDmg = e.kind === 'boss' ? 30 : e.kind === 'tank' ? 12 : 6;
               simRef.current.baseHpLocal = Math.max(0, simRef.current.baseHpLocal - leakDmg);
+              for (const p of room.players) {
+                simRef.current.pendingKillCash[p.id] =
+                  (simRef.current.pendingKillCash[p.id] ?? 0) + e.reward;
+              }
+              if (e.waveOrigin === g.wave) {
+                simRef.current.waveClearedCount += 1;
+              }
               spawnBurstParticles(e.x, e.y, '#ef4444', 8, 110, 5);
+              spawnBurstParticles(e.x, e.y, '#facc15', 4, 70, 3);
               continue;
             }
 
@@ -2096,9 +2138,19 @@ export const TdsGame: React.FC<TdsGameProps> = React.memo(
             simRef.current.spawnedWaveNumber === g.wave &&
             simRef.current.wavePlan.length === 0 &&
             simRef.current.enemies.length === 0;
+          const waveCanSkipNow =
+            g.waveStatus === 'ACTIVE' &&
+            g.wave < g.maxWaves &&
+            simRef.current.spawnedWaveNumber === g.wave &&
+            (simRef.current.wavePlan.length === 0 ||
+              (simRef.current.waveTotalCount > 0 &&
+                simRef.current.waveClearedCount / simRef.current.waveTotalCount >= 0.7));
+          const waveCanSkipFlipped = waveCanSkipNow && !simRef.current.waveCanSkipLocal;
+          simRef.current.waveCanSkipLocal = waveCanSkipNow;
           const baseDead = simRef.current.baseHpLocal <= 0;
           const shouldSyncNow =
             baseDead ||
+            waveCanSkipFlipped ||
             (waveDone && simRef.current.waveClearedSentFor !== g.wave) ||
             nowMs - simRef.current.lastSyncAt >= 280;
 
@@ -2117,7 +2169,7 @@ export const TdsGame: React.FC<TdsGameProps> = React.memo(
             }
 
             const compactEnemies: TdsEnemyState[] = simRef.current.enemies.slice(0, 45).map((e) => {
-              const { facing: _facing, ...rest } = e;
+              const { facing: _facing, waveOrigin: _waveOrigin, ...rest } = e;
               return {
                 ...rest,
                 x: Math.round(e.x),
@@ -2136,6 +2188,7 @@ export const TdsGame: React.FC<TdsGameProps> = React.memo(
                 killsDelta,
                 waveCleared,
                 clearedWave: waveCleared ? g.wave : undefined,
+                waveCanSkip: waveCanSkipNow,
               })
               .catch(() => {});
           }
@@ -3056,7 +3109,7 @@ export const TdsGame: React.FC<TdsGameProps> = React.memo(
                     rules={[
                       '보유 코인과 상점 해금·5슬롯 덱은 이 방이 열려 있는 동안 영구 유지됩니다.',
                       '전투 중 타워를 Lv.3 이상으로 강화하면 숨겨진 각성 모습과 신규 스킬이 해금됩니다!',
-                      '담배시윤은 매 웨이브 종료 시 추가 달러($)를 제공합니다. (최대 3기 / 출정 기범 최대 4기)',
+                      '담배시윤은 매 웨이브 종료 시 추가 달러($)를 제공하며, 모든 타워는 캐릭터당 최대 3기까지 배치할 수 있습니다.',
                       '방장이 [게임 시작]을 누르면 맵 투표(10초) → 난이도 투표(10초) 후 즉시 디펜스가 시작됩니다.',
                     ]}
                   />
@@ -3422,7 +3475,7 @@ export const TdsGame: React.FC<TdsGameProps> = React.memo(
               <div>
                 <h2 className="text-lg font-bold text-zinc-100">🗺️ 전장 맵 투표 (1/2단계)</h2>
                 <p className="text-xs text-zinc-400">
-                  무작위로 선정된 3개의 픽셀 맵 중 원하는 전장에 투표하세요!
+                  3개의 픽셀 전장 맵 중 원하는 전장에 투표하세요!
                 </p>
               </div>
               <div className="px-4 py-1.5 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-300 font-bold font-mono-tabular text-base">
@@ -3432,7 +3485,7 @@ export const TdsGame: React.FC<TdsGameProps> = React.memo(
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {hud.mapChoices.map((mId) => {
-                const map = TDS_MAP_DEFS[mId] ?? TDS_MAP_DEFS.meadow;
+                const map = TDS_MAP_DEFS[mId] ?? TDS_MAP_DEFS.desert;
                 const voters = Object.entries(hud.mapVotes)
                   .filter(([, choice]) => choice === mId)
                   .map(([pid]) => hud.players.find((p) => p.id === pid)?.nickname ?? '참여자');
@@ -3552,7 +3605,7 @@ export const TdsGame: React.FC<TdsGameProps> = React.memo(
 
     // ==================== 3. DIFFICULTY VOTE (10s) ====================
     if (hud.phase === 'DIFF_VOTE') {
-      const selectedMap = TDS_MAP_DEFS[hud.selectedMap] ?? TDS_MAP_DEFS.meadow;
+      const selectedMap = TDS_MAP_DEFS[hud.selectedMap] ?? TDS_MAP_DEFS.desert;
       const myDiffVote = hud.diffVotes[myId];
       return (
         <div className="flex flex-col items-center justify-center h-full bg-[#1a1c23] p-5 overflow-y-auto">
@@ -3736,6 +3789,45 @@ export const TdsGame: React.FC<TdsGameProps> = React.memo(
                 전투 중
               </span>
             )}
+            <button
+              type="button"
+              disabled={!hud.waveCanSkip}
+              onClick={() =>
+                runImmediateAction('skip_wave', {
+                  expectedWave: hud.wave,
+                  expectedStatus: hud.waveStatus,
+                  canSkipActive: hud.waveCanSkip,
+                })
+              }
+              title={
+                hud.waveCanSkip
+                  ? '다음 웨이브로 즉시 진행 (클리어 보너스 & 시윤 자금 즉시 지급)'
+                  : '웨이브 적이 모두 출현하거나 70% 이상 처치하면 스킵할 수 있습니다'
+              }
+              className={`h-7 px-2.5 rounded-lg border text-xs font-bold transition-colors ${
+                hud.waveCanSkip
+                  ? 'bg-amber-500/25 hover:bg-amber-500/35 border-amber-400/60 text-amber-200 cursor-pointer'
+                  : 'bg-[#15171e] border-white/10 text-zinc-500 cursor-not-allowed opacity-60'
+              }`}
+            >
+              ⏭️ 라운드 스킵
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                runImmediateAction('toggle_auto_skip', {
+                  enabled: !hud.autoSkip,
+                })
+              }
+              title="웨이브 클리어 후 대기시간 없이 즉시 다음 웨이브를 시작합니다"
+              className={`h-7 px-2.5 rounded-lg border text-xs font-bold cursor-pointer transition-colors ${
+                hud.autoSkip
+                  ? 'bg-emerald-500 text-zinc-950 border-emerald-400 hover:bg-emerald-400'
+                  : 'bg-[#15171e] text-zinc-300 border-white/15 hover:border-white/30'
+              }`}
+            >
+              🔁 자동 스킵: {hud.autoSkip ? 'ON' : 'OFF'}
+            </button>
             <span className="px-2.5 py-1 rounded-lg bg-rose-950/60 border border-rose-500/35 text-rose-200 text-xs font-bold font-mono-tabular">
               ❤️ 기지 {hud.baseHp}/{hud.maxBaseHp}
             </span>
@@ -3745,6 +3837,24 @@ export const TdsGame: React.FC<TdsGameProps> = React.memo(
             <span className="hidden sm:inline px-2 py-1 rounded bg-white/5 text-amber-300 text-[11px] font-mono-tabular">
               🪙 {myProgress.coins}
             </span>
+            {(() => {
+              const pCount = Math.max(1, hud.players.length);
+              const diffScale = getTdsPlayerDifficultyScale(pCount);
+              return (
+                <span
+                  title={`참여 인원 ${pCount}명 기준 적·보스 체력 ${diffScale.toFixed(1)}배 스케일링`}
+                  className={`px-2.5 py-1 rounded-lg border text-xs font-bold font-mono-tabular ${
+                    pCount >= 2
+                      ? 'bg-purple-500/20 border-purple-400/40 text-purple-200'
+                      : 'bg-white/5 border-white/10 text-zinc-300'
+                  }`}
+                >
+                  {pCount >= 2
+                    ? `👥 ${pCount}인 협동 (난이도 ${diffScale.toFixed(1)}x)`
+                    : `👤 1인 솔로 (난이도 1.0x)`}
+                </span>
+              );
+            })()}
           </div>
 
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -4041,6 +4151,7 @@ export const TdsGame: React.FC<TdsGameProps> = React.memo(
                   }`}
                 >
                   {ownedCount}/{def.maxPerPlayer}
+                  {atCap ? ' MAX' : ''}
                 </span>
                 {url ? (
                   <img

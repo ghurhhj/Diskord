@@ -83,7 +83,7 @@ export const TDS_TOWER_DEFS: Record<TdsTowerId, TdsTowerDef> = {
     heroRoleTag: '별 방패 3연쇄 반사',
     shopCost: 0,
     placeCost: 100,
-    maxPerPlayer: 8,
+    maxPerPlayer: 3,
     accentColor: '#f59e0b',
     heroColor: '#3b82f6',
     levels: [
@@ -147,7 +147,7 @@ export const TDS_TOWER_DEFS: Record<TdsTowerId, TdsTowerDef> = {
     heroRoleTag: '감마 스매시 · 기절',
     shopCost: 0,
     placeCost: 200,
-    maxPerPlayer: 8,
+    maxPerPlayer: 3,
     accentColor: '#a855f7',
     heroColor: '#22c55e',
     levels: [
@@ -211,7 +211,7 @@ export const TDS_TOWER_DEFS: Record<TdsTowerId, TdsTowerDef> = {
     heroRoleTag: '관통 보라 화살 · 폭발',
     shopCost: 0,
     placeCost: 240,
-    maxPerPlayer: 8,
+    maxPerPlayer: 3,
     accentColor: '#fb923c',
     heroColor: '#a855f7',
     levels: [
@@ -275,7 +275,7 @@ export const TDS_TOWER_DEFS: Record<TdsTowerId, TdsTowerDef> = {
     heroRoleTag: '거미줄 폭탄 · 감전 마비',
     shopCost: 300,
     placeCost: 180,
-    maxPerPlayer: 8,
+    maxPerPlayer: 3,
     accentColor: '#64748b',
     heroColor: '#ef4444',
     levels: [
@@ -339,7 +339,7 @@ export const TDS_TOWER_DEFS: Record<TdsTowerId, TdsTowerDef> = {
     heroRoleTag: '리펄서 레이저 · 유니빔',
     shopCost: 500,
     placeCost: 350,
-    maxPerPlayer: 8,
+    maxPerPlayer: 3,
     accentColor: '#d97706',
     heroColor: '#06b6d4',
     levels: [
@@ -413,7 +413,7 @@ export const TDS_TOWER_DEFS: Record<TdsTowerId, TdsTowerDef> = {
         range: scaleRange(115, 0),
         cooldown: 1.4,
         hidden: false,
-        desc: '연기 고리 화상 공격 + 매 웨이브 +$130',
+        desc: '연기 고리 화상 공격 + 매 웨이브 +$195',
       },
       {
         upgradeCost: scaleUpgradeCost(350, 1),
@@ -421,7 +421,7 @@ export const TDS_TOWER_DEFS: Record<TdsTowerId, TdsTowerDef> = {
         range: scaleRange(115, 1),
         cooldown: 1.32,
         hidden: false,
-        desc: '연기 도넛 확산 + 매 웨이브 +$250',
+        desc: '연기 도넛 확산 + 매 웨이브 +$375',
       },
       {
         upgradeCost: scaleUpgradeCost(350, 2),
@@ -429,7 +429,7 @@ export const TDS_TOWER_DEFS: Record<TdsTowerId, TdsTowerDef> = {
         range: scaleRange(115, 2),
         cooldown: 1.24,
         hidden: false,
-        desc: '진한 연무 화상 둔화 + 매 웨이브 +$420',
+        desc: '진한 연무 화상 둔화 + 매 웨이브 +$630',
       },
       {
         upgradeCost: scaleUpgradeCost(350, 3),
@@ -437,7 +437,7 @@ export const TDS_TOWER_DEFS: Record<TdsTowerId, TdsTowerDef> = {
         range: scaleRange(115, 3),
         cooldown: 1.15,
         hidden: true,
-        desc: '닥터 각성! 주변 공속+25%·은신감지 오라 + $700',
+        desc: '닥터 각성! 주변 공속+25%·은신감지 오라 + $1,050',
       },
       {
         upgradeCost: scaleUpgradeCost(350, 4),
@@ -445,7 +445,7 @@ export const TDS_TOWER_DEFS: Record<TdsTowerId, TdsTowerDef> = {
         range: scaleRange(115, 4),
         cooldown: 1.06,
         hidden: true,
-        desc: '황금 미스틱 만다라 공명 (공속+25%) + $1,100',
+        desc: '황금 미스틱 만다라 공명 (공속+25%) + $1,650',
       },
       {
         upgradeCost: scaleUpgradeCost(350, 5),
@@ -453,7 +453,7 @@ export const TDS_TOWER_DEFS: Record<TdsTowerId, TdsTowerDef> = {
         range: scaleRange(115, 5),
         cooldown: 0.96,
         hidden: true,
-        desc: '이중 엘드리치 채찍 + 공속 +40% 오라 + $1,750',
+        desc: '이중 엘드리치 채찍 + 공속 +40% 오라 + $2,625',
       },
     ],
   },
@@ -463,11 +463,11 @@ export const TDS_TOWER_DEFS: Record<TdsTowerId, TdsTowerDef> = {
     row: 2,
     name: '출정 기범',
     heroName: '토르 기범',
-    roleTag: '강력 근접 슬램 (최대 4기)',
+    roleTag: '강력 근접 슬램 (최대 3기)',
     heroRoleTag: '묠니르 연쇄 번개 · 뇌우',
     shopCost: 1000,
     placeCost: 750,
-    maxPerPlayer: 4,
+    maxPerPlayer: 3,
     accentColor: '#fb7185',
     heroColor: '#38bdf8',
     levels: [
@@ -565,17 +565,6 @@ export interface TdsMapDef {
   }>;
 }
 
-const MEADOW_LANE_0 = [
-  { x: 42, y: 162 },
-  { x: 782, y: 162 },
-  { x: 782, y: 245 },
-  { x: 198, y: 245 },
-  { x: 198, y: 365 },
-  { x: 745, y: 365 },
-  { x: 810, y: 445 },
-  { x: 880, y: 455 },
-];
-
 const DESERT_LANE_0 = [
   { x: 315, y: 28 },
   { x: 335, y: 112 },
@@ -600,26 +589,6 @@ const SNOW_LANE_0 = [
   { x: 480, y: 278 },
 ];
 
-const NEON_LANE_0 = [
-  { x: 38, y: 260 },
-  { x: 245, y: 260 },
-  { x: 325, y: 175 },
-  { x: 425, y: 185 },
-  { x: 535, y: 315 },
-  { x: 650, y: 390 },
-  { x: 785, y: 365 },
-  { x: 835, y: 265 },
-  { x: 780, y: 170 },
-  { x: 645, y: 165 },
-  { x: 535, y: 255 },
-  { x: 425, y: 365 },
-  { x: 280, y: 390 },
-  { x: 165, y: 325 },
-  { x: 165, y: 260 },
-  { x: 535, y: 315 },
-  { x: 885, y: 305 },
-];
-
 const FOREST_LANE_0 = [
   { x: 75, y: 95 },
   { x: 285, y: 160 },
@@ -635,23 +604,6 @@ const FOREST_LANE_1 = [
 ];
 
 export const TDS_MAP_DEFS: Record<TdsMapId, TdsMapDef> = {
-  meadow: {
-    id: 'meadow',
-    name: '🌿 초원 교차로',
-    subtitle: '아름다운 숲속 다리에서 푸른 차원 포탈까지 이어지는 S자 흙길',
-    mapImage: '/maps/grass.webp',
-    bgColor: '#2d5a27',
-    tileA: '#35692e',
-    tileB: '#2b5526',
-    roadOuter: '#785535',
-    roadInner: '#b58654',
-    roadEdge: '#5c3f26',
-    accentColor: '#86efac',
-    lanes: [MEADOW_LANE_0],
-    waypoints: MEADOW_LANE_0,
-    unbuildableZones: [{ kind: 'circle', x: 865, y: 445, r: 34, visual: 'pond' }],
-    props: [],
-  },
   desert: {
     id: 'desert',
     name: '🏜️ 사막 협곡',
@@ -686,23 +638,6 @@ export const TDS_MAP_DEFS: Record<TdsMapId, TdsMapDef> = {
     unbuildableZones: [{ kind: 'circle', x: 480, y: 268, r: 42, visual: 'glacier' }],
     props: [],
   },
-  neon: {
-    id: 'neon',
-    name: '🏙️ 네온 시티',
-    subtitle: '중앙 교차로에서 적이 두 번 지나는 진정한 8자 무한 루프 도시',
-    mapImage: '/maps/neon.webp',
-    bgColor: '#121329',
-    tileA: '#171936',
-    tileB: '#101124',
-    roadOuter: '#06b6d4',
-    roadInner: '#26293e',
-    roadEdge: '#ec4899',
-    accentColor: '#22d3ee',
-    lanes: [NEON_LANE_0],
-    waypoints: NEON_LANE_0,
-    unbuildableZones: [],
-    props: [],
-  },
   forest: {
     id: 'forest',
     name: '🌲 고대 유적 숲',
@@ -727,10 +662,8 @@ export const TDS_MAP_DEFS: Record<TdsMapId, TdsMapDef> = {
 };
 
 export const TDS_ALL_MAP_IDS: TdsMapId[] = [
-  'meadow',
   'desert',
   'snow',
-  'neon',
   'forest',
 ];
 
@@ -792,7 +725,7 @@ export function rebuildTdsRoadMask(
   mapId: TdsMapId,
   customLanes?: Array<Array<{ x: number; y: number }>>
 ): Uint8Array | null {
-  const map = TDS_MAP_DEFS[mapId] ?? TDS_MAP_DEFS.meadow;
+  const map = TDS_MAP_DEFS[mapId] ?? TDS_MAP_DEFS.desert;
   const lanes = customLanes && customLanes.length > 0 ? customLanes : map.lanes;
   const key = `${mapId}:${JSON.stringify(lanes)}`;
   const built = buildRoadMaskFromLanes(lanes);
@@ -807,7 +740,7 @@ export function getTdsRoadMask(
   mapId: TdsMapId,
   customLanes?: Array<Array<{ x: number; y: number }>>
 ): Uint8Array | null {
-  const map = TDS_MAP_DEFS[mapId] ?? TDS_MAP_DEFS.meadow;
+  const map = TDS_MAP_DEFS[mapId] ?? TDS_MAP_DEFS.desert;
   const lanes = customLanes && customLanes.length > 0 ? customLanes : map.lanes;
   const key = `${mapId}:${JSON.stringify(lanes)}`;
   const cached = roadMaskCache.get(key);
@@ -825,7 +758,7 @@ export function isValidTdsBuildSpot(
   if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
   if (x < 28 || x > TDS_WORLD_W - 28 || y < 28 || y > TDS_WORLD_H - 28) return false;
 
-  const map = TDS_MAP_DEFS[mapId] ?? TDS_MAP_DEFS.meadow;
+  const map = TDS_MAP_DEFS[mapId] ?? TDS_MAP_DEFS.desert;
 
   // If map restricts placement to specific docks/islands (e.g. pirate ocean map)
   if (map.buildableZones && map.buildableZones.length > 0) {
@@ -950,6 +883,10 @@ export interface TdsWaveSpawnItem {
   hpOverride?: number;
 }
 
+export function getTdsPlayerDifficultyScale(playerCount: number): number {
+  return Number((1 + 0.8 * Math.max(0, playerCount - 1)).toFixed(2));
+}
+
 export function getEnemyBaseStats(
   kind: TdsEnemyKind,
   wave: number,
@@ -964,7 +901,7 @@ export function getEnemyBaseStats(
         speed: 108 + Math.min(44, wave * 1.15),
         armor: 0,
         hidden: false,
-        reward: 7,
+        reward: Math.round(7 * 1.5),
       };
     case 'hidden':
       return {
@@ -972,7 +909,7 @@ export function getEnemyBaseStats(
         speed: 80 + Math.min(26, wave * 0.8),
         armor: 0,
         hidden: true,
-        reward: 9,
+        reward: Math.round(9 * 1.5),
       };
     case 'armored':
       return {
@@ -980,7 +917,7 @@ export function getEnemyBaseStats(
         speed: 52 + Math.min(18, wave * 0.45),
         armor: 5 + Math.floor(wave * 0.55),
         hidden: false,
-        reward: 14,
+        reward: Math.round(14 * 1.5),
       };
     case 'tank':
       return {
@@ -988,7 +925,7 @@ export function getEnemyBaseStats(
         speed: 40 + Math.min(14, wave * 0.35),
         armor: 4 + Math.floor(wave * 0.4),
         hidden: false,
-        reward: 20,
+        reward: Math.round(20 * 1.5),
       };
     case 'boss':
       return {
@@ -996,7 +933,7 @@ export function getEnemyBaseStats(
         speed: 34 + Math.min(10, wave * 0.2),
         armor: 6 + Math.floor(wave * 0.4),
         hidden: false,
-        reward: 150,
+        reward: Math.round(150 * 1.5),
       };
     case 'normal':
     default:
@@ -1005,7 +942,7 @@ export function getEnemyBaseStats(
         speed: 68 + Math.min(24, wave * 0.7),
         armor: 0,
         hidden: false,
-        reward: 5,
+        reward: Math.round(5 * 1.5),
       };
   }
 }
@@ -1073,11 +1010,11 @@ export function buildTdsWavePlan(wave: number, difficulty: TdsDifficulty): TdsWa
 }
 
 export function getSiyoonWaveCashBonus(level: number): number {
-  const bonuses = [130, 250, 420, 700, 1100, 1750];
-  return bonuses[Math.max(0, Math.min(5, level))] ?? 130;
+  const bonuses = [195, 375, 630, 1050, 1650, 2625];
+  return bonuses[Math.max(0, Math.min(5, level))] ?? 195;
 }
 
 export function getWaveClearCashBonus(wave: number, playerCount = 1): number {
-  const total = 40 + wave * 6;
+  const total = Math.round((40 + wave * 6) * 1.5);
   return Math.max(1, Math.floor(total / Math.max(1, playerCount)));
 }
