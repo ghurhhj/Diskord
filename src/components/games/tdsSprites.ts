@@ -92,8 +92,15 @@ function createMonsterFallbackSet(color: string): TdsMonsterAnimSet {
   };
 }
 
+function getAlternateExtSrc(src: string): string | null {
+  if (/\.webp$/i.test(src)) return src.replace(/\.webp$/i, '.png');
+  if (/\.png$/i.test(src)) return src.replace(/\.png$/i, '.webp');
+  return null;
+}
+
 function loadImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
+    let triedFallback = false;
     const img = new Image();
     img.onload = () => {
       if (img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
@@ -102,7 +109,17 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
         resolve(null);
       }
     };
-    img.onerror = () => resolve(null);
+    img.onerror = () => {
+      if (!triedFallback) {
+        const alt = getAlternateExtSrc(src);
+        if (alt) {
+          triedFallback = true;
+          img.src = alt;
+          return;
+        }
+      }
+      resolve(null);
+    };
     img.src = src;
   });
 }

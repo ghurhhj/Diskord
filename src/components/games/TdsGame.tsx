@@ -225,15 +225,24 @@ function prebakeMapCanvas(mapId: TdsMapId, onImageReady?: () => void): HTMLCanva
     let img = mapImageCache[mapId];
     if (!img) {
       img = new Image();
-      img.addEventListener(
-        'error',
-        () => {
-          mapImageErrorCache[mapId] = true;
-          onImageReady?.();
-        },
-        { once: true }
-      );
-      img.src = map.mapImage;
+      const initialSrc = map.mapImage;
+      img.onerror = () => {
+        if (!img!.dataset.triedAlt) {
+          const alt = /\.webp$/i.test(initialSrc)
+            ? initialSrc.replace(/\.webp$/i, '.png')
+            : /\.png$/i.test(initialSrc)
+            ? initialSrc.replace(/\.png$/i, '.webp')
+            : null;
+          if (alt) {
+            img!.dataset.triedAlt = '1';
+            img!.src = alt;
+            return;
+          }
+        }
+        mapImageErrorCache[mapId] = true;
+        onImageReady?.();
+      };
+      img.src = initialSrc;
       mapImageCache[mapId] = img;
     }
     if (img.complete && img.naturalWidth > 0 && !mapImageErrorCache[mapId]) {
@@ -3512,7 +3521,21 @@ export const TdsGame: React.FC<TdsGameProps> = React.memo(
                           src={map.mapImage}
                           alt={map.name}
                           onError={(e) => {
-                            e.currentTarget.style.display = 'none';
+                            const el = e.currentTarget;
+                            const curSrc = el.getAttribute('src') ?? '';
+                            if (!el.dataset.triedAlt) {
+                              const alt = /\.webp$/i.test(curSrc)
+                                ? curSrc.replace(/\.webp$/i, '.png')
+                                : /\.png$/i.test(curSrc)
+                                ? curSrc.replace(/\.png$/i, '.webp')
+                                : null;
+                              if (alt) {
+                                el.dataset.triedAlt = '1';
+                                el.src = alt;
+                                return;
+                              }
+                            }
+                            el.style.display = 'none';
                           }}
                           className="w-full h-full object-cover [image-rendering:pixelated]"
                         />
